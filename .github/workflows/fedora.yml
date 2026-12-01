@@ -34,7 +34,7 @@ jobs:
         run: dotnet test tests/CampusManager.Portable.Tests --logger "console;verbosity=normal" 2>&1 | tee test.txt
 
       - name: Compilation de l'appli GNOME
-        run: dotnet build src/CampusManager.Gnome -c Release -o out/gnome
+        run: dotnet publish src/CampusManager.Gnome -c Release --self-contained -p:PublishReadyToRun=true -o out/gnome
 
       - name: Captures et mesures (écran virtuel, base de démonstration)
         run: dbus-run-session -- bash packaging/fedora/screenshots.sh "$PWD/out/gnome/campus-manager" shots

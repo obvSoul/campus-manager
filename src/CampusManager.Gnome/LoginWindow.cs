@@ -13,13 +13,14 @@ public sealed class LoginWindow : Adw.Window
     readonly string _passport = Sso.NewPassport();
     readonly Action<string> _log;
     readonly TaskCompletionSource<string> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    readonly WebKit.WebView _web = WebKit.WebView.New();
+    readonly WebKit.WebView _web;
     int _relaunches;
 
     LoginWindow(string baseUrl, Action<string> log, Gtk.Window? parent)
     {
         _base = baseUrl;
         _log = log;
+        _web = WebKit.WebView.New();
         SetTitle("Connexion EPREL (UPEC)");
         SetDefaultSize(520, 740);
         SetModal(parent != null);
@@ -49,8 +50,12 @@ public sealed class LoginWindow : Adw.Window
         };
     }
 
+    static bool _webkitLoaded;
+
     public static Task<string> LoginAsync(string baseUrl, Action<string> log, Gtk.Window? parent)
     {
+        // Le moteur web pèse lourd : chargé seulement quand on en a besoin.
+        if (!_webkitLoaded) { WebKit.Module.Initialize(); _webkitLoaded = true; }
         var w = new LoginWindow(baseUrl, log, parent);
         w.Present();
         w._web.LoadUri(Sso.BuildLaunchUrl(baseUrl, w._passport));

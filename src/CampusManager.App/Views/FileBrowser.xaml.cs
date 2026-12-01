@@ -87,51 +87,20 @@ public partial class FileBrowser : UserControl
         _loading = false;
     }
 
-    /// <summary>Texte du bouton d'ordre, adapté au critère (« Plus récent d'abord », « A → Z »…).</summary>
-    string DirLabel() => (_asc ? "▴ " : "▾ ") + _sortKey switch
-    {
-        "addedAt" or "modified" => _asc ? "Plus ancien d'abord" : "Plus récent d'abord",
-        "size" => _asc ? "Plus petit d'abord" : "Plus gros d'abord",
-        _ => _asc ? "A → Z" : "Z → A",
-    };
-
-    /// <summary>Les dates et la taille commencent par le plus récent / le plus gros, le reste par ordre alphabétique.</summary>
-    static bool DefaultAsc(string key) => key is not ("addedAt" or "modified" or "size");
+    string DirLabel() => (_asc ? "▴ " : "▾ ") + FileSort.DirectionLabel(_sortKey, _asc);
+    static bool DefaultAsc(string key) => FileSort.DefaultAsc(key);
 
     void SetSort(string key, bool asc)
     {
         _sortKey = key; _asc = asc;
-        S.SetSetting("uiSort", $"{key}:{(asc ? "asc" : "desc")}");
+        S.SetSetting("uiSort", FileSort.Format(key, asc));
         Render();
     }
 
-    IEnumerable<FileItem> Sorted()
+    IEnumerable<FileItem> Sorted() => FileSort.Apply(_files, _sortKey, _asc, f =>
     {
-        var modified = new Dictionary<long, DateTime>();
-        DateTime Modified(FileItem f)
-        {
-            if (!modified.TryGetValue(f.Id, out var t))
-            {
-                try { t = File.GetLastWriteTimeUtc(S.Lib.Abs(f.Path)); } catch { t = DateTime.MinValue; }
-                modified[f.Id] = t;
-            }
-            return t;
-        }
-        // Textes : tri naturel (td1, td2… td10), comme l'Explorateur Windows.
-        var natural = NaturalComparer.Instance;
-        Func<FileItem, string>? text = _sortKey switch
-        {
-            "ext" => f => f.Ext, "course" => f => f.Course, "category" => f => f.Category, "name" => f => f.Name, _ => null,
-        };
-        Func<FileItem, IComparable> value = _sortKey switch
-        {
-            "addedAt" => f => f.AddedAt, "modified" => f => Modified(f), _ => f => f.Size,
-        };
-        var sorted = text != null
-            ? (_asc ? _files.OrderBy(text, natural) : _files.OrderByDescending(text, natural))
-            : (_asc ? _files.OrderBy(value) : _files.OrderByDescending(value));
-        return sorted.ThenBy(f => f.Name, natural); // à égalité : par nom
-    }
+        try { return File.GetLastWriteTimeUtc(S.Lib.Abs(f.Path)); } catch { return DateTime.MinValue; }
+    });
 
     void BuildHeaders()
     {

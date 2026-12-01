@@ -4,8 +4,7 @@ using CampusManager.Gnome;
 //   campus-manager                 ouvre la fenêtre
 //   campus-manager --hidden        démarre sans fenêtre (synchro en arrière-plan)
 //   campus-manager --page devoirs  ouvre une page (home, files, tdtp, assignments, recent, favorites, settings)
-Adw.Module.Initialize();
-WebKit.Module.Initialize();
+Adw.Module.Initialize(); // WebKit n'est chargé qu'à l'ouverture de la connexion UPEC (mémoire).
 
 var hidden = args.Contains("--hidden");
 var pageIndex = Array.IndexOf(args, "--page");
