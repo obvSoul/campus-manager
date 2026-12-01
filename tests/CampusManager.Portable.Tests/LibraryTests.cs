@@ -96,6 +96,20 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task CaseDifferentNames_BothKept()
+    {
+        // Sous Linux, TD1.pdf et td1.pdf sont deux fichiers distincts ; sous Windows, le 2ᵉ devient « td1 (2).pdf ».
+        var a = await _lib.ImportFileAsync(Req("AAA", name: "TD1.pdf"));
+        var b = await _lib.ImportFileAsync(Req("BBB", remoteKey: "k2", name: "td1.pdf"));
+        Assert.NotEqual(a.Path, b.Path);
+        Assert.Equal("AAA", Read(a.Path));
+        Assert.Equal("BBB", Read(b.Path));
+        Assert.Equal((0, 0), _lib.Reconcile());
+        Assert.Equal("AAA", Read(a.Path));
+        Assert.Equal("BBB", Read(b.Path));
+    }
+
+    [Fact]
     public async Task MoveAndRename_ActOnDiskAndDb()
     {
         var a = await _lib.ImportFileAsync(Req());
