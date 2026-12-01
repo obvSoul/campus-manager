@@ -185,6 +185,12 @@ public sealed class LibraryTests : IDisposable
         var r = await _lib.ImportFileAsync(new(c, null, "TD", "x.pdf", "k9", 1, 1, () => Task.FromResult(B("x"))));
         var abs = _lib.Abs(r.Path);
         Assert.Equal(r.FileId, _lib.FindByAbsPath(abs)?.Id);
+        if (!OperatingSystem.IsWindows())
+        {
+            // Linux : la casse compte, « X.PDF » est un autre fichier.
+            Assert.Null(_lib.FindByAbsPath(Path.Combine(Path.GetDirectoryName(abs)!, "X.PDF")));
+            return;
+        }
         Assert.Equal(r.FileId, _lib.FindByAbsPath(abs.ToUpperInvariant())?.Id);
         var sb = new StringBuilder(1024);
         GetShortPathNameW(abs, sb, 1024);

@@ -177,6 +177,7 @@ public class Library
     static string LongPath(string path)
     {
         var full = Path.GetFullPath(path);
+        if (!OperatingSystem.IsWindows()) return full; // pas de noms courts hors Windows
         var tail = new Stack<string>();
         var head = full;
         while (!string.IsNullOrEmpty(head) && !Path.Exists(head))
@@ -191,7 +192,11 @@ public class Library
         return Path.Combine([resolved, .. tail]);
     }
 
-    /// <summary>Fichier de la bibliothèque à ce chemin absolu (insensible à la casse, noms courts acceptés).</summary>
+    /// <summary>Comparaison des chemins comme le système de fichiers : insensible à la casse sous Windows, sensible sous Linux.</summary>
+    public static readonly StringComparison PathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    public static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    /// <summary>Fichier de la bibliothèque à ce chemin absolu (Windows : insensible à la casse, noms courts acceptés).</summary>
     public FileRow? FindByAbsPath(string abs)
     {
         var rel = Path.GetRelativePath(LongPath(Root), LongPath(abs));
@@ -199,7 +204,7 @@ public class Library
         // lower() de SQLite ignore les lettres accentuées (« È ») : comparaison faite en C#, comme Windows.
         return _db.One<FileRow>("SELECT * FROM files WHERE local_path=@rel AND user_deleted=0", new { rel })
             ?? _db.All<FileRow>("SELECT * FROM files WHERE user_deleted=0 AND length(local_path)=@n", new { n = rel.Length })
-                  .FirstOrDefault(f => string.Equals(f.LocalPath, rel, StringComparison.OrdinalIgnoreCase));
+                  .FirstOrDefault(f => string.Equals(f.LocalPath, rel, PathComparison));
     }
 
     /// <summary>Copie un fichier personnel (glissé depuis Windows) dans la bibliothèque. L'original n'est pas touché.</summary>
@@ -266,7 +271,7 @@ public class Library
         foreach (var (id, localPath) in files)
         {
             var from = Abs(localPath);
-            if (!File.Exists(from) || !from.StartsWith(oldDir, StringComparison.OrdinalIgnoreCase)) continue; // rangé ailleurs à la main
+            if (!File.Exists(from) || !from.StartsWith(oldDir, PathComparison)) continue; // rangé ailleurs à la main
             var to = Names.UniquePath(Path.Combine(newDir, Path.GetDirectoryName(Path.GetRelativePath(oldDir, from))!), Path.GetFileName(from));
             MoveOnDisk(from, to);
             _db.Execute("UPDATE files SET local_path=@p WHERE id=@id", new { p = Rel(to), id });
@@ -277,7 +282,7 @@ public class Library
 
     void RemoveEmptyDirs(string dir)
     {
-        if (!Directory.Exists(dir) || string.Equals(Path.TrimEndingDirectorySeparator(dir), Root, StringComparison.OrdinalIgnoreCase)) return;
+        if (!Directory.Exists(dir) || string.Equals(Path.TrimEndingDirectorySeparator(dir), Root, PathComparison)) return;
         foreach (var d in Directory.GetDirectories(dir)) RemoveEmptyDirs(d);
         if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); // ne supprime qu'un dossier VIDE
     }
@@ -307,7 +312,7 @@ public class Library
                 if (!bySize.TryGetValue(s, out var l)) bySize[s] = l = [];
                 l.Add(p);
             }
-            var taken = rows.Where(f => File.Exists(Abs(f.LocalPath))).Select(f => f.LocalPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var taken = rows.Where(f => File.Exists(Abs(f.LocalPath))).Select(f => f.LocalPath).ToHashSet(PathComparer);
             foreach (var f in lost)
             {
                 var hit = bySize.GetValueOrDefault(f.Size)?.FirstOrDefault(p => !taken.Contains(Rel(p)) && Sha256File(p) == f.Sha256);
