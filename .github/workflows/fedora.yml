@@ -1,0 +1,38 @@
+# Version Fedora : tests du moteur sous une vraie Fedora.
+name: Fedora
+
+on:
+  push:
+    branches: [fedora]
+  workflow_dispatch:
+
+jobs:
+  fedora:
+    runs-on: ubuntu-latest
+    container: fedora:42
+    defaults:
+      run:
+        shell: bash   # bash -eo pipefail : un test raté fait échouer l'étape malgré « tee »
+    steps:
+      - name: Dépendances
+        run: |
+          dnf install -y git tar gzip findutils \
+            gtk4 libadwaita webkitgtk6.0 libsecret poppler-utils xdg-user-dirs rpm-build
+          dnf install -y dotnet-sdk-10.0 || {
+            curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+            bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet
+            ln -sf /usr/share/dotnet/dotnet /usr/bin/dotnet
+          }
+          dotnet --info | head -20
+          cat /etc/fedora-release
+
+      - uses: actions/checkout@v4
+
+      - name: Tests du moteur (Linux)
+        run: dotnet test tests/CampusManager.Portable.Tests --logger "console;verbosity=normal" 2>&1 | tee test.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fedora-tests
+          path: test.txt
