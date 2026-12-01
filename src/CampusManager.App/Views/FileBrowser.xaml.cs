@@ -193,6 +193,11 @@ public partial class FileBrowser : UserControl
         }
         var f = r.F;
         Add("Ouvrir", () => OpenFile(r));
+        Add("Ouvrir avec…", () =>
+        {
+            var owner = new System.Windows.Interop.WindowInteropHelper(Window.GetWindow(this)).Handle;
+            if (Shell.OpenWith(S.Lib.Abs(f.Path), owner) is { } err) _w.ShowToast($"Impossible d'ouvrir : {err}");
+        });
         Add("Ouvrir l'emplacement", () => Shell.Reveal(S.Lib.Abs(f.Path)));
         m.Items.Add(new Separator());
         Add("Renommer", () => Rename(r));

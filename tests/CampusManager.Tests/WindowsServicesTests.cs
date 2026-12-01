@@ -23,4 +23,8 @@ public sealed class WindowsServicesTests : IDisposable
     public void AutostartCommandQuotesPathAndAddsHidden() =>
         Assert.Equal("\"C:\\Program Files\\Campus Manager\\Campus Manager.exe\" --hidden",
             Autostart.Command(@"C:\Program Files\Campus Manager\Campus Manager.exe"));
+
+    [Fact]
+    public void OpenWith_MissingFile_ReportsErrorWithoutDialog() =>
+        Assert.Equal("fichier introuvable", Shell.OpenWith(_t.Combine("absent.sql")));
 }

@@ -71,7 +71,9 @@ public sealed class DetailsPane : Border
         open.Click += (_, _) => Shell.Open(d.AbsPath);
         var reveal = new Button { Style = (Style)FindResource("BtnGhost"), Content = "Emplacement", Margin = new Thickness(8, 0, 0, 0) };
         reveal.Click += (_, _) => Shell.Reveal(d.AbsPath);
-        actions.Children.Add(open); actions.Children.Add(reveal);
+        var with = new Button { Style = (Style)FindResource("BtnGhost"), Content = "Ouvrir avec…", Margin = new Thickness(8, 0, 0, 0) };
+        with.Click += (_, _) => Shell.OpenWith(d.AbsPath, new System.Windows.Interop.WindowInteropHelper(Window.GetWindow(this)).Handle);
+        actions.Children.Add(open); actions.Children.Add(with); actions.Children.Add(reveal);
         _root.Children.Add(actions);
 
         var meta = new Grid();
