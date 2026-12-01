@@ -8,6 +8,11 @@ mem() {
   awk -v w="$2" '/^Rss:/{r=$2} /^Pss:/{p=$2} /^Private_Clean:/{c=$2} /^Private_Dirty:/{d=$2}
     END{printf "%s : RSS %d Mo, PSS %d Mo, privée %d Mo\n", w, r/1024, p/1024, (c+d)/1024}' /proc/$1/smaps_rollup
 }
+# Les 12 plus gros postes de mémoire privée, par bibliothèque.
+top() {
+  awk '/^[0-9a-f]+-[0-9a-f]+ /{n=($6==""?"[anonyme]":$6)} /^Private_(Clean|Dirty):/{p[n]+=$2}
+    END{for(k in p) printf "%7d Ko  %s\n", p[k], k}' /proc/$1/smaps | sort -rn | head -12
+}
 EXE=$1
 OUT=$2
 mkdir -p "$OUT"
@@ -40,19 +45,35 @@ for page in files tdtp assignments recent favorites settings; do
 done
 mem $APP "RAM après toutes les pages" | tee -a "$OUT/mesures.txt"
 
+# Recherche dans le texte puis sélection d'un fichier (détails + aperçu PDF).
+"$EXE" --page files; sleep 1
+xdotool mousemove 880 27 click 1; sleep 0.5
+xdotool type --delay 60 "boucle"; sleep 2
+import -window root "$OUT/10-recherche.png"
+xdotool key Escape; sleep 1
+xdotool mousemove 700 110 click 1; sleep 3
+import -window root "$OUT/11-details.png"
+xdotool mousemove 700 110 click 3; sleep 1
+import -window root "$OUT/12-menu.png"
+xdotool key Escape
+mem $APP "RAM après recherche et aperçu" | tee -a "$OUT/mesures.txt"
+echo "--- mémoire privée par bibliothèque (fenêtre ouverte) ---" >> "$OUT/mesures.txt"
+top $APP >> "$OUT/mesures.txt"
+
 # Démarrage caché (arrière-plan) : mémoire sans fenêtre.
 kill $APP; wait $APP 2>/dev/null || true
 "$EXE" --hidden >> "$OUT/app.log" 2>&1 &
 APP=$!
 sleep 4
 mem $APP "RAM en arrière-plan (--hidden)" | tee -a "$OUT/mesures.txt"
+echo "--- mémoire privée par bibliothèque (arrière-plan) ---" >> "$OUT/mesures.txt"
+top $APP >> "$OUT/mesures.txt"
 kill $APP; wait $APP 2>/dev/null || true
 
-# Variante : rendu sans OpenGL (évite de charger le pilote graphique).
-GDK_DISABLE=gl "$EXE" >> "$OUT/app.log" 2>&1 &
+# Variante : rendu OpenGL (désactivé par défaut) pour comparer.
+CAMPUS_GL=1 "$EXE" >> "$OUT/app.log" 2>&1 &
 APP=$!
 sleep 5
-mem $APP "RAM accueil sans OpenGL" | tee -a "$OUT/mesures.txt"
-import -window root "$OUT/09-accueil-sans-gl.png"
+mem $APP "RAM accueil AVEC OpenGL (comparaison)" | tee -a "$OUT/mesures.txt"
 kill $APP
 cp "$DEMO/data/logs/campus.log" "$OUT/" 2>/dev/null || true

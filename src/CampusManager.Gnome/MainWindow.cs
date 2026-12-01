@@ -109,6 +109,19 @@ public sealed class MainWindow : Adw.ApplicationWindow
         if (st.Message.Length > 0) ShowToast(st.Message);
     }
 
+    /// <summary>Fichiers déposés sur une matière (copiés, ou déplacés s'ils sont déjà dans la bibliothèque).</summary>
+    public void HandleDrop(string[] paths, long courseId, string? category)
+    {
+        try
+        {
+            var r = _app.Services.Lib.Drop(paths, courseId, category);
+            _app.Services.Log($"dépôt : {r.Imported} importés, {r.Moved} déplacés, {r.Duplicates} doublons, {r.Skipped.Count} ignorés");
+            ShowToast(Fmt.DescribeDrop(r));
+            _app.Services.NotifyChanged();
+        }
+        catch (Exception ex) { ShowToast($"Dépôt impossible : {ex.Message}"); }
+    }
+
     readonly Adw.ToastOverlay _toasts = Adw.ToastOverlay.New();
     public void ShowToast(string message) => _toasts.AddToast(Adw.Toast.New(GLib.Markup.EscapeText(message)));
 

@@ -4,6 +4,9 @@ using CampusManager.Gnome;
 //   campus-manager                 ouvre la fenêtre
 //   campus-manager --hidden        démarre sans fenêtre (synchro en arrière-plan)
 //   campus-manager --page devoirs  ouvre une page (home, files, tdtp, assignments, recent, favorites, settings)
+// Rendu sans OpenGL : charger le pilote graphique coûte 50 à 70 Mo pour une appli de listes qui n'en a pas besoin.
+// CAMPUS_GL=1 pour garder le rendu OpenGL.
+if (Environment.GetEnvironmentVariable("CAMPUS_GL") != "1") Native.SetDefaultEnv("GDK_DISABLE", "gl");
 Adw.Module.Initialize(); // WebKit n'est chargé qu'à l'ouverture de la connexion UPEC (mémoire).
 
 var hidden = args.Contains("--hidden");

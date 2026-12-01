@@ -341,21 +341,12 @@ public partial class MainWindow : Window
         {
             var r = S.Lib.Drop(paths, courseId, category);
             S.Log($"dépôt : {r.Imported} importés, {r.Moved} déplacés, {r.Duplicates} doublons, {r.Skipped.Count} ignorés");
-            ShowToast(DescribeDrop(r));
+            ShowToast(Fmt.DescribeDrop(r));
             S.NotifyChanged();
         }
         catch (Exception ex) { ShowToast($"Dépôt impossible : {ex.Message}"); }
     }
 
-    static string DescribeDrop(DropResult r)
-    {
-        var parts = new List<string>();
-        if (r.Imported > 0) parts.Add($"{r.Imported} fichier(s) ajouté(s)");
-        if (r.Moved > 0) parts.Add($"{r.Moved} déplacé(s)");
-        if (r.Duplicates > 0) parts.Add($"{r.Duplicates} déjà présent(s)");
-        if (r.Skipped.Count > 0) parts.Add($"ignorés : {string.Join(", ", r.Skipped)}");
-        return parts.Count > 0 ? string.Join(" · ", parts) : "Rien à faire : déjà au bon endroit";
-    }
 
     void MakeDropTarget(Button b, long courseId, string? category)
     {

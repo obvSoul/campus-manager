@@ -67,4 +67,15 @@ public static class Fmt
     public static string CategoryColor(string category) => CategoryColors.GetValueOrDefault(category, NeutralColor);
 
     public static readonly string[] Categories = ["Cours", "TD", "TP", "Exercices", "Devoirs", "Projets", "Corrections", "Documents complémentaires", "À classer"];
+
+    /// <summary>Bilan d'un dépôt de fichiers sur une matière (« 2 fichier(s) ajouté(s) · 1 déjà présent(s) »).</summary>
+    public static string DescribeDrop(Core.Library.DropResult r)
+    {
+        var parts = new List<string>();
+        if (r.Imported > 0) parts.Add($"{r.Imported} fichier(s) ajouté(s)");
+        if (r.Moved > 0) parts.Add($"{r.Moved} déplacé(s)");
+        if (r.Duplicates > 0) parts.Add($"{r.Duplicates} déjà présent(s)");
+        if (r.Skipped.Count > 0) parts.Add($"ignorés : {string.Join(", ", r.Skipped)}");
+        return parts.Count > 0 ? string.Join(" · ", parts) : "Rien à faire : déjà au bon endroit";
+    }
 }
