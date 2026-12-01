@@ -28,10 +28,13 @@ default_border none
 for_window [app_id="fr.campusmanager.App"] floating enable, resize set 1240 800, move position 40 140
 EOF
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
-sway -c "$XDG_CONFIG_HOME/sway/config" > "$OUT/sway.log" 2>&1 &
+# sway de Fedora porte une capacité (cap_sys_nice) refusée en conteneur : une copie n'en a pas.
+cp "$(command -v sway)" "$T/sway"
+"$T/sway" -c "$XDG_CONFIG_HOME/sway/config" > "$OUT/sway.log" 2>&1 &
 for i in $(seq 1 50); do ls "$XDG_RUNTIME_DIR"/wayland-* > /dev/null 2>&1 && break; sleep 0.2; done
 export WAYLAND_DISPLAY=$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-* | grep -v lock | head -1)")
 export SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.* | head -1)
+[ -n "$WAYLAND_DISPLAY" ] || { echo "sway n'a pas démarré"; cat "$OUT/sway.log"; exit 1; }
 export GDK_BACKEND=wayland LANG=fr_FR.UTF-8
 sleep 1
 
