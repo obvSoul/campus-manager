@@ -173,4 +173,26 @@ public sealed class SyncTests : IDisposable
         Assert.Equal("Semestre 2", SyncEngine.GuessSemester("Maths S2", "R2.01"));
         Assert.Equal("Autres matières", SyncEngine.GuessSemester("Algorithmique", "ALGO"));
     }
+
+    [Fact]
+    public async Task UnsortedFile_MovedOnceCategoryKnown_ManualChoiceKept()
+    {
+        _api.Store["flocon.sql"] = "F"; _api.Store["autre.sql"] = "A";
+        _api.Sections = [new(4, "J2", [new(21, "Script", "resource", Contents: [FakeMoodle.File("flocon.sql", "F")]),
+                                       new(22, "Script 2", "resource", Contents: [FakeMoodle.File("autre.sql", "A")])])];
+        await Sync();
+        var unsorted = Path.Combine(Base, "À classer");
+        Assert.True(File.Exists(Path.Combine(unsorted, "autre.sql")));
+        // L'utilisateur choisit lui-même pour « autre.sql ».
+        var autre = _db.One<long>("SELECT id FROM files WHERE original_name='autre.sql'");
+        _lib.MoveFile(autre, category: "Exercices");
+
+        // Le cours devient reconnaissable (nom court « SAE ») : le fichier encore « à classer » est rangé, l'autre ne bouge pas.
+        _api.Courses = () => Task.FromResult(new List<MoodleCourse> { new(7, "Programmation C S1", "SAE1.01") });
+        await Sync();
+        Assert.Equal("F", File.ReadAllText(Path.Combine(Base, "Projets", "flocon.sql")));
+        Assert.False(File.Exists(Path.Combine(unsorted, "flocon.sql")));
+        Assert.True(File.Exists(Path.Combine(Base, "Exercices", "autre.sql")));
+        Assert.Equal("auto", _db.One<string>("SELECT category_source FROM resources WHERE remote_id=21"));
+    }
 }

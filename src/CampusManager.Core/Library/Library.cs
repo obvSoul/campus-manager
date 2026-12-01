@@ -147,7 +147,7 @@ public class Library
     }
 
     /// <summary>Déplace un fichier (autre catégorie, matière ou sous-dossier) : disque d'abord, base ensuite.</summary>
-    public FileRow MoveFile(long id, long? courseId = null, string? category = null, string? subfolder = null)
+    public FileRow MoveFile(long id, long? courseId = null, string? category = null, string? subfolder = null, bool remember = true)
     {
         var f = GetFile(id);
         var c = courseId ?? f.CourseId;
@@ -156,7 +156,7 @@ public class Library
         MoveOnDisk(Abs(f.LocalPath), dest);
         _db.Execute("UPDATE files SET course_id=@c, category=@cat, local_path=@p WHERE id=@id", new { c, cat, p = Rel(dest), id });
         // Correction manuelle de classement : retenue pour les prochaines synchronisations.
-        if (category != null)
+        if (category != null && remember)
             _db.Execute("UPDATE resources SET category=@cat, category_source='manual' WHERE id=(SELECT resource_id FROM files WHERE id=@id)", new { cat, id });
         return GetFile(id);
     }

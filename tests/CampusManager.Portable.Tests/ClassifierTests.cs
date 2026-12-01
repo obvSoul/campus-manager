@@ -35,4 +35,15 @@ public class ClassifierTests
 
     [Fact] public void TitleWinsOverSection() =>
         Assert.Equal("TD", Cat(new(Title: "TD 3", Section: "TP")));
+
+    // EPREL SAE1.04 : « Script SQL - Flocon » dans « J2 - Construire le flocon » n'a aucun indice : le cours décide.
+    [Fact] public void NoHint_CourseNameDecides() =>
+        Assert.Equal("Projets", Cat(new(Modname: "resource", Title: "Script SQL - Flocon", Filename: "structure_flocon.sql",
+            Section: "J2 - Construire le flocon", Course: "BUT INFO : SAE1.04 - Création d'une base de données")));
+
+    [Fact] public void CourseName_DoesNotOverrideRealHint() =>
+        Assert.Equal("TD", Cat(new(Title: "TD 2", Course: "SAE1.04")));
+
+    [Fact] public void Sae_WithNumber_IsProjet() =>
+        Assert.Equal("Projets", Cat(new(Title: "Sujet SAE2.01")));
 }

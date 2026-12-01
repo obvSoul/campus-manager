@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace CampusManager.Core.Classify;
 
-public record ClassifyInput(string? Modname = null, string? Title = null, string? Filename = null, string? Section = null, string? Description = null);
+public record ClassifyInput(string? Modname = null, string? Title = null, string? Filename = null, string? Section = null, string? Description = null, string? Course = null);
 public record Classification(string Category, double Confidence, List<string> Reasons);
 
 /// <summary>
@@ -21,7 +21,7 @@ public static class Classifier
         ("TD", new(@"\b(td\s*#?\d*|travaux\s+dirig[ée]s?)\b", O)),
         ("TP", new(@"\b(tp\s*#?\d*|travaux\s+pratiques?)\b", O)),
         ("Exercices", new(@"\b(exercices?|exos?|entra[iî]nement)\b", O)),
-        ("Projets", new(@"\b(projet|sae|mini-?projet)\b", O)),
+        ("Projets", new(@"\b(projet|sae(?:\s*\d+(?:\.\d+)?)?|mini-?projet)\b", O)),
         ("Devoirs", new(@"\b(devoir|rendu|[ée]valuation|d[ée]p[oô]t|dm)\b", O)),
         ("Cours", new(@"\b(cours|cm|support|diapo(?:rama)?s?|slides?|chapitre|polycopi[ée]|pr[ée]sentation|le[cç]on)\b", O)),
     ];
@@ -53,7 +53,14 @@ public static class Classifier
 
         // Tri stable décroissant (comme Array.sort en JavaScript).
         var ranked = order.Select(c => (Cat: c, Score: score[c])).OrderByDescending(x => x.Score).ToList();
-        if (ranked.Count == 0) return new(Unsorted, 0, ["aucun indice"]);
+        if (ranked.Count == 0)
+        {
+            // Aucun indice dans la ressource : le nom du cours (« SAE1.04 … » → Projets) tranche, avec une confiance moyenne.
+            var course = input.Course?.Replace('_', ' ');
+            if (!string.IsNullOrEmpty(course) && Rules.FirstOrDefault(r => r.Re.IsMatch(course)) is { Cat: { } cc })
+                return new(cc, 0.5, [$"cours : {cc}"]);
+            return new(Unsorted, 0, ["aucun indice"]);
+        }
         var best = ranked[0];
         var total = ranked.Sum(x => x.Score);
         var confidence = Math.Min(1, best.Score / total * Math.Min(1, best.Score / 3));

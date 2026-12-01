@@ -112,7 +112,7 @@ public static partial class SyncEngine
                     seenRes.Add(m.Id);
                     var existing = db.One<(long Id, string Category, string CategorySource)?>(
                         "SELECT id, category, category_source FROM resources WHERE course_id=@c AND remote_id=@m", new { c = courseId, m = m.Id });
-                    var verdict = Classifier.Classify(new(m.Modname, m.Name, files.FirstOrDefault()?.Filename, s.Name, Text(m.Description)));
+                    var verdict = Classifier.Classify(new(m.Modname, m.Name, files.FirstOrDefault()?.Filename, s.Name, Text(m.Description), $"{c.Fullname} {c.Shortname}"));
                     var category = existing is { CategorySource: "manual" } ex0 ? ex0.Category : verdict.Category;
                     long resId;
                     if (existing is { } ex)
@@ -120,6 +120,14 @@ public static partial class SyncEngine
                         db.Execute("UPDATE resources SET name=@n, modname=@mod, section=@sec, description=@d, category=@cat, confidence=@conf, remote_deleted=0 WHERE id=@id",
                             new { n = m.Name, mod = m.Modname, sec = s.Name, d = Text(m.Description), cat = category, conf = verdict.Confidence, id = ex.Id });
                         resId = ex.Id;
+                        // Rangé « à classer » avant qu'on sache où le mettre : on le range maintenant (jamais un choix manuel).
+                        if (ex.CategorySource != "manual" && category != Classifier.Unsorted)
+                            foreach (var fid in db.All<long>("SELECT id FROM files WHERE resource_id=@r AND category=@u AND missing=0 AND user_deleted=0",
+                                new { r = ex.Id, u = Classifier.Unsorted }))
+                            {
+                                try { lib.MoveFile(fid, category: category, remember: false); }
+                                catch (IOException e) { rep.Errors.Add($"rangement : {e.Message}"); }
+                            }
                     }
                     else
                     {
