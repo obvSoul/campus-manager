@@ -1,4 +1,5 @@
-# Version Fedora : tests du moteur sous une vraie Fedora.
+# Version Fedora : tests du moteur sous une vraie Fedora, puis l'appli GNOME lancée
+# sur un écran virtuel avec une base de démonstration (captures + mesures).
 name: Fedora
 
 on:
@@ -16,14 +17,15 @@ jobs:
     steps:
       - name: Dépendances
         run: |
-          dnf install -y git tar gzip findutils \
-            gtk4 libadwaita webkitgtk6.0 libsecret poppler-utils xdg-user-dirs rpm-build
+          dnf install -y git tar gzip findutils procps-ng \
+            gtk4 libadwaita webkitgtk6.0 libsecret poppler-utils xdg-user-dirs rpm-build \
+            xorg-x11-server-Xvfb xdotool ImageMagick dbus-daemon dbus-tools \
+            adwaita-icon-theme google-noto-sans-fonts glibc-langpack-fr
           dnf install -y dotnet-sdk-10.0 || {
             curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
             bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet
             ln -sf /usr/share/dotnet/dotnet /usr/bin/dotnet
           }
-          dotnet --info | head -20
           cat /etc/fedora-release
 
       - uses: actions/checkout@v4
@@ -31,8 +33,16 @@ jobs:
       - name: Tests du moteur (Linux)
         run: dotnet test tests/CampusManager.Portable.Tests --logger "console;verbosity=normal" 2>&1 | tee test.txt
 
+      - name: Compilation de l'appli GNOME
+        run: dotnet build src/CampusManager.Gnome -c Release -o out/gnome
+
+      - name: Captures et mesures (écran virtuel, base de démonstration)
+        run: dbus-run-session -- bash packaging/fedora/screenshots.sh "$PWD/out/gnome/campus-manager" shots
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fedora-tests
-          path: test.txt
+          name: fedora-resultats
+          path: |
+            test.txt
+            shots/

@@ -1,0 +1,24 @@
+using CampusManager.Gnome;
+
+// Campus Manager pour GNOME. Une seule instance (D-Bus) :
+//   campus-manager                 ouvre la fenêtre
+//   campus-manager --hidden        démarre sans fenêtre (synchro en arrière-plan)
+//   campus-manager --page devoirs  ouvre une page (home, files, tdtp, assignments, recent, favorites, settings)
+Adw.Module.Initialize();
+WebKit.Module.Initialize();
+
+var hidden = args.Contains("--hidden");
+var pageIndex = Array.IndexOf(args, "--page");
+var page = pageIndex >= 0 && pageIndex + 1 < args.Length ? args[pageIndex + 1] : null;
+
+var app = Adw.Application.New(GnomeApp.Id, Gio.ApplicationFlags.DefaultFlags);
+app.Register(null);
+if (app.GetIsRemote())
+{
+    // Déjà lancée : on lui demande d'afficher la page (ou la fenêtre) et on s'arrête.
+    app.ActivateAction("show-page", GLib.Variant.NewString(page ?? ""));
+    return 0;
+}
+
+using var gnome = new GnomeApp(app, startHidden: hidden, startPage: page);
+return app.RunWithSynchronizationContext(null);
