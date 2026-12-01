@@ -2,6 +2,23 @@ using CampusManager.Core.Queries;
 
 namespace CampusManager.Gnome;
 
+/// <summary>
+/// Widgets reconstruits à chaque rafraîchissement et portant des gestionnaires C# : la liaison Gir.Core forme alors un
+/// cycle (widget natif → fermeture → délégué → objet C# → widget natif) que le GC ne casse jamais. On les libère
+/// explicitement (Dispose) une fois retirés de l'écran : sans cela, chaque rafraîchissement garde sa mémoire.
+/// </summary>
+public sealed class Tracker
+{
+    readonly List<GObject.Object> _objs = [];
+    public T Add<T>(T o) where T : GObject.Object { _objs.Add(o); return o; }
+    public void DisposeAll()
+    {
+        foreach (var o in _objs) try { o.Dispose(); } catch { /* déjà libéré */ }
+        _objs.Clear();
+        GnomeApp.ScheduleTrim();
+    }
+}
+
 /// <summary>Petits constructeurs de widgets GTK partagés par les pages.</summary>
 public static class Ui
 {
@@ -27,6 +44,8 @@ public static class Ui
         for (var i = 0; i < Fmt.Categories.Length; i++)
             css.Append(Tag($".cm-cat-{i}", Fmt.CategoryColor(Fmt.Categories[i])));
         css.Append(Tag(".cm-cat-other", Fmt.CategoryColor("?")));
+        foreach (var col in Fmt.Categories.Select(Fmt.CategoryColor).Append(Fmt.CategoryColor("?")).Distinct())
+            css.Append($".{CategoryFgClass(col)} {{ color: {col}; font-size: 8pt; }}\n");
         foreach (var ext in new[] { "pdf", "docx", "pptx", "xlsx", "zip", "png", "py", "txt" })
             css.Append($".cm-kind-{ext} {{ color: {Fmt.KindColor(ext)}; background-color: alpha({Fmt.KindColor(ext)}, 0.18); }}\n");
         css.Append($".cm-kind-other {{ color: {Fmt.KindColor("?")}; background-color: alpha({Fmt.KindColor("?")}, 0.18); }}\n");
@@ -34,6 +53,9 @@ public static class Ui
         provider.LoadFromString(css.ToString());
         Gtk.StyleContext.AddProviderForDisplay(Gdk.Display.GetDefault()!, provider, 600);
     }
+
+    /// <summary>Classe CSS « texte de cette couleur » (pastilles de catégorie dans la liste des matières).</summary>
+    public static string CategoryFgClass(string color) => "cm-fg-" + color.TrimStart('#');
 
     static string Tag(string cls, string color) => $"{cls} {{ color: {color}; background-color: alpha({color}, 0.16); }}\n";
 

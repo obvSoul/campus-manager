@@ -68,7 +68,12 @@ setting uiMode list
 wtype -M ctrl f -m ctrl; wtype "boucle"; shot 10-recherche
 wtype -k Escape
 "$EXE" --page settings; shot 11-parametres 3
+sleep 4
 mem "$APP" "Fenêtre après toutes les pages"
+# Fuites : on refait 3 tours de toutes les pages, la mémoire ne doit presque plus monter.
+for tour in 1 2 3; do for page in home files tdtp assignments recent favorites; do "$EXE" --page $page; sleep 0.7; done; done
+sleep 5
+mem "$APP" "Fenêtre après 3 tours de plus (fuites)"
 
 # ----- Thème clair de l'appli (sans end4) -----
 setting followEnd4 0; setting gnomeTheme light; setting uiOpacity 0.92

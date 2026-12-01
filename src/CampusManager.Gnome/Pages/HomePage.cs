@@ -11,6 +11,8 @@ public sealed class HomePage : IPage
     readonly Gtk.Box _right = Gtk.Box.New(Gtk.Orientation.Vertical, 14);
     readonly Gtk.Box _columns = Gtk.Box.New(Gtk.Orientation.Horizontal, 14);
 
+    readonly Tracker _tracked = new();
+
     public Gtk.Widget Root { get; }
 
     public HomePage(GnomeApp app, MainWindow w)
@@ -43,14 +45,16 @@ public sealed class HomePage : IPage
     {
         Ui.Clear(_left);
         Ui.Clear(_right);
+        _tracked.DisposeAll();
         var d = Queries.Dashboard(_app.Services.Db, Fmt.Now());
         var c = d.Counts;
 
         // ----- Prochains devoirs -----
         var (upcoming, ub) = Ui.Card("Prochains devoirs");
-        var list = Gtk.ListBox.New();
+        var list = _tracked.Add(Gtk.ListBox.New());
         list.AddCssClass("boxed-list");
         list.SetSelectionMode(Gtk.SelectionMode.None);
+        list.OnRowActivated += (_, _) => _w.ShowPage("assignments");
         if (d.Upcoming.Count == 0) ub.Append(Ui.Label("Aucun devoir en attente.", "dim-label"));
         foreach (var a in d.Upcoming)
         {
@@ -59,7 +63,6 @@ public sealed class HomePage : IPage
             row.SetTitle(GLib.Markup.EscapeText(a.Name));
             row.SetSubtitle(GLib.Markup.EscapeText(a.Course));
             row.SetActivatable(true);
-            row.OnActivated += (_, _) => _w.ShowPage("assignments");
             var dot = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
             dot.AddCssClass("cm-dot"); dot.AddCssClass(Ui.UrgencyClass(u));
             dot.SetValign(Gtk.Align.Center);
@@ -97,7 +100,7 @@ public sealed class HomePage : IPage
         flow.SetHomogeneous(true);
         foreach (var f in d.RecentFiles)
         {
-            var b = Gtk.Button.New();
+            var b = _tracked.Add(Gtk.Button.New());
             b.AddCssClass("flat");
             var box = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
             box.Append(Ui.KindBadge(f.Ext));
@@ -112,7 +115,7 @@ public sealed class HomePage : IPage
             b.SetTooltipText($"{f.Name}\nDouble-clic : ouvrir");
             var file = f;
             b.OnClicked += (_, _) => { if (file.CourseId is { } cid) _w.Navigate("course", cid); };
-            var dbl = Gtk.GestureClick.New();
+            var dbl = _tracked.Add(Gtk.GestureClick.New());
             dbl.OnPressed += (_, e) => { if (e.NPress == 2) Ui.Open(_app.Services.Lib.Abs(file.Path), _w); };
             b.AddController(dbl);
             flow.Append(b);
@@ -128,7 +131,7 @@ public sealed class HomePage : IPage
         sb.Append(Ui.Label($"{c.Files} fichiers locaux · {c.Courses} matières" + (c.Unsorted > 0 ? $" · {c.Unsorted} à classer" : ""), "caption", "dim-label"));
         var st = _app.Services.State;
         if (st.Message.Length > 0) { var m = Ui.Label(st.Message, "caption"); m.SetWrap(true); m.SetEllipsize(Pango.EllipsizeMode.None); sb.Append(m); }
-        var now = Gtk.Button.NewWithLabel(st.Running ? "Synchronisation…" : "Synchroniser maintenant");
+        var now = _tracked.Add(Gtk.Button.NewWithLabel(st.Running ? "Synchronisation…" : "Synchroniser maintenant"));
         now.AddCssClass("suggested-action");
         now.AddCssClass("pill");
         now.SetHalign(Gtk.Align.Start);

@@ -108,6 +108,16 @@ public sealed class GnomeApp : IDisposable
         if (on) App.Hold(); else App.Release();
     }
 
+    static bool _trimScheduled;
+
+    /// <summary>Après une série de reconstructions (navigation, synchro) : un seul nettoyage, 3 s plus tard.</summary>
+    public static void ScheduleTrim()
+    {
+        if (_trimScheduled) return;
+        _trimScheduled = true;
+        GLib.Functions.TimeoutAddSeconds(GLib.Constants.PRIORITY_DEFAULT_IDLE, 3, () => { _trimScheduled = false; TrimMemory(); return false; });
+    }
+
     /// <summary>Compacte le tas .NET puis rend au système la mémoire libre du tas C.</summary>
     public static void TrimMemory()
     {

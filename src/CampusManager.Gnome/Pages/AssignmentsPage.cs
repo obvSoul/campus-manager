@@ -14,6 +14,7 @@ public sealed class AssignmentsPage : IPage
     List<AssignmentItem> _list = [];
     bool _showOld;
     bool _loading;
+    readonly Tracker _tracked = new();
 
     public Gtk.Widget Root { get; }
 
@@ -49,7 +50,9 @@ public sealed class AssignmentsPage : IPage
 
     void Render()
     {
+        if (_course.GetParent() is Gtk.Box p0) p0.Remove(_course);
         Ui.Clear(_box);
+        _tracked.DisposeAll();
         var sel = _course.GetSelected();
         var course = sel > 0 && sel <= _courses.Count ? _courses[(int)sel - 1] : null;
         var shown = _list.Where(a => course == null || a.Course == course).ToList();
@@ -70,7 +73,7 @@ public sealed class AssignmentsPage : IPage
         if (old.Count > 0)
         {
             var g = Group($"Anciens devoirs ({old.Count})", _showOld ? old : [], null);
-            var toggle = Gtk.Button.NewWithLabel(_showOld ? "Masquer" : "Afficher");
+            var toggle = _tracked.Add(Gtk.Button.NewWithLabel(_showOld ? "Masquer" : "Afficher"));
             toggle.AddCssClass("flat");
             toggle.OnClicked += (_, _) => { _showOld = !_showOld; Render(); };
             g.SetHeaderSuffix(toggle);
@@ -103,7 +106,7 @@ public sealed class AssignmentsPage : IPage
         row.SetSubtitle(GLib.Markup.EscapeText(a.Course));
         if (isDone) row.SetOpacity(0.6);
 
-        var check = Gtk.CheckButton.New();
+        var check = _tracked.Add(Gtk.CheckButton.New());
         check.SetActive(isDone);
         check.SetTooltipText("Marquer comme terminé");
         check.SetValign(Gtk.Align.Center);
@@ -136,7 +139,7 @@ public sealed class AssignmentsPage : IPage
         when.Append(due);
         row.AddSuffix(when);
 
-        var status = Gtk.DropDown.NewFromStrings(Statuses.Select(Fmt.StatusLabel).ToArray());
+        var status = _tracked.Add(Gtk.DropDown.NewFromStrings(Statuses.Select(Fmt.StatusLabel).ToArray()));
         status.SetSelected((uint)Math.Max(0, Array.IndexOf(Statuses, a.Status)));
         status.SetValign(Gtk.Align.Center);
         status.OnNotify += (_, e) =>

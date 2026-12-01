@@ -30,12 +30,16 @@ public sealed class MainWindow : Adw.ApplicationWindow
     readonly Adw.ToastOverlay _toasts = Adw.ToastOverlay.New();
     readonly Gtk.Widget _leftPanel;
     readonly Dictionary<Gtk.ListBoxRow, Action> _treeActions = new();
+    readonly Dictionary<Gtk.ListBoxRow, (long CourseId, string? Category)> _dropTargets = new();
+    // Pages gardées et réutilisées : en recréer une à chaque clic garderait l'ancienne en mémoire (liaison Gir.Core).
+    readonly Dictionary<string, IPage> _pages = new();
     readonly HashSet<string> _open = ["sem:Semestre 1"];
     IPage? _current;
     string _currentId = "home";
     long? _currentCourse;
     string? _currentCategory;
     bool _switching;
+    Gtk.Label? _titleLabel;
 
     public string Search => _search.GetText();
 
@@ -81,6 +85,7 @@ public sealed class MainWindow : Adw.ApplicationWindow
         // Fenêtre étroite : la carte des matières disparaît (les onglets restent).
         var bp = Adw.Breakpoint.New(Adw.BreakpointCondition.Parse("max-width: 820sp"));
         bp.AddSetter(_leftPanel, "visible", new GObject.Value(false));
+        bp.AddSetter(_titleLabel!, "visible", new GObject.Value(false));
         AddBreakpoint(bp);
         OnNotify += (_, e) =>
         {
@@ -121,9 +126,10 @@ public sealed class MainWindow : Adw.ApplicationWindow
         var logo = Gtk.Label.New("C");
         logo.AddCssClass("cm-logo");
         bar.Append(logo);
-        var title = Gtk.Label.New("C A M P U S   M A N A G E R");
+        var title = Gtk.Label.New("CAMPUS MANAGER");
         title.AddCssClass("cm-title");
         title.SetMarginStart(6); title.SetMarginEnd(14);
+        _titleLabel = title;
         bar.Append(title);
 
         var tabs = Gtk.Box.New(Gtk.Orientation.Horizontal, 2);
@@ -146,7 +152,7 @@ public sealed class MainWindow : Adw.ApplicationWindow
 
         _search.SetPlaceholderText("Rechercher…");
         _search.AddCssClass("cm-search");
-        _search.SetWidthChars(22);
+        _search.SetWidthChars(14);
         _search.SetValign(Gtk.Align.Center);
         _search.OnSearchChanged += (_, _) =>
         {
@@ -192,6 +198,18 @@ public sealed class MainWindow : Adw.ApplicationWindow
         _tree.OnRowActivated += (_, e) => { if (_treeActions.TryGetValue(e.Row, out var a)) a(); };
         var scroll = Ui.Scroll(_tree);
         panel.Append(scroll);
+        // Fichiers glissés depuis Fichiers (Nautilus) sur une matière ou une catégorie : un seul gestionnaire pour la liste.
+        var drop = Gtk.DropTarget.New(Gdk.FileList.GetGType(), Gdk.DragAction.Copy);
+        drop.OnDrop += (_, e) =>
+        {
+            if (_tree.GetRowAtY((int)e.Y) is not { } row || !_dropTargets.TryGetValue(row, out var target)) return false;
+            if (e.Value.GetBoxed(Gdk.FileList.GetGType()) is not IntPtr ptr || ptr == IntPtr.Zero) return false;
+            var paths = Native.FileListPaths(ptr).ToArray();
+            if (paths.Length == 0) return false;
+            HandleDrop(paths, target.CourseId, target.Category);
+            return true;
+        };
+        _tree.AddController(drop);
         return panel;
     }
 
@@ -200,6 +218,7 @@ public sealed class MainWindow : Adw.ApplicationWindow
     {
         _tree.RemoveAll();
         _treeActions.Clear();
+        _dropTargets.Clear();
         Gtk.ListBoxRow? selected = null;
         foreach (var sem in Queries.Tree(_app.Services.Db))
         {
@@ -215,7 +234,7 @@ public sealed class MainWindow : Adw.ApplicationWindow
                 row.SetTooltipText(c.Name);
                 var id = c.Id;
                 _treeActions[row] = () => Navigate("course", id);
-                InstallDrop(row, c.Id, null);
+                _dropTargets[row] = (c.Id, null);
                 if (_currentCourse == c.Id && _currentCategory == null) selected = row;
                 if (_currentCourse != c.Id) continue;
                 foreach (var cat in c.Categories)
@@ -223,7 +242,7 @@ public sealed class MainWindow : Adw.ApplicationWindow
                     var cr = Row(46, null, cat.Name, Fmt.CategoryColor(cat.Name), cat.Count.ToString());
                     var name = cat.Name;
                     _treeActions[cr] = () => Navigate("course", id, name);
-                    InstallDrop(cr, c.Id, cat.Name);
+                    _dropTargets[cr] = (c.Id, cat.Name);
                     if (_currentCategory == cat.Name) selected = cr;
                 }
             }
@@ -238,11 +257,8 @@ public sealed class MainWindow : Adw.ApplicationWindow
         if (icon != null) box.Append(Gtk.Image.NewFromIconName(icon));
         if (dotColor != null)
         {
-            var dot = Gtk.DrawingArea.New();
-            dot.SetContentWidth(8); dot.SetContentHeight(8);
-            dot.SetValign(Gtk.Align.Center);
-            var (r, g, b) = (Convert.ToInt32(dotColor[1..3], 16) / 255.0, Convert.ToInt32(dotColor[3..5], 16) / 255.0, Convert.ToInt32(dotColor[5..7], 16) / 255.0);
-            dot.SetDrawFunc((_, cr, w, h) => { cr.SetSourceRgb(r, g, b); cr.Arc(w / 2.0, h / 2.0, 4, 0, 2 * Math.PI); cr.Fill(); });
+            var dot = Gtk.Label.New("●");
+            dot.AddCssClass(Ui.CategoryFgClass(dotColor));
             box.Append(dot);
         }
         var l = Ui.Label(label);
@@ -254,21 +270,6 @@ public sealed class MainWindow : Adw.ApplicationWindow
         row.SetChild(box);
         _tree.Append(row);
         return row;
-    }
-
-    /// <summary>Fichiers glissés depuis Fichiers (Nautilus) sur une matière ou une catégorie.</summary>
-    void InstallDrop(Gtk.Widget target, long courseId, string? category)
-    {
-        var drop = Gtk.DropTarget.New(Gdk.FileList.GetGType(), Gdk.DragAction.Copy);
-        drop.OnDrop += (_, e) =>
-        {
-            if (e.Value.GetBoxed(Gdk.FileList.GetGType()) is not IntPtr ptr || ptr == IntPtr.Zero) return false;
-            var paths = Native.FileListPaths(ptr).ToArray();
-            if (paths.Length == 0) return false;
-            HandleDrop(paths, courseId, category);
-            return true;
-        };
-        target.AddController(drop);
     }
 
     void OnDataChanged() => GnomeApp.OnUi(() => { BuildTree(); _current?.Refresh(); });
@@ -335,11 +336,19 @@ public sealed class MainWindow : Adw.ApplicationWindow
         if (page == "course") foreach (var tab in _tabs.Values) tab.SetActive(false);
         _switching = false;
 
-        _current = PageFactory.Create(_app, this, page, courseId, category);
+        var key = page == "course" ? "course" : page;
+        if (!_pages.TryGetValue(key, out var p))
+            _pages[key] = p = PageFactory.Create(_app, this, page, courseId, category);
+        else if (p is FilesPage fp && page == "course") fp.ShowCourse(courseId, category);
+        else p.Refresh();
+        _current = p;
         var course = page == "course" ? Queries.Tree(_app.Services.Db).SelectMany(s => s.Courses).FirstOrDefault(c => c.Id == courseId) : null;
         _pageTitle.SetLabel(page == "course" ? (course?.Folder ?? "Matière") + (category != null ? $" · {category}" : "") : Pages.First(p => p.Id == page).Label);
-        Ui.Clear(_content);
-        _content.Append(_current.Root);
+        if (_current.Root.GetParent() != _content)
+        {
+            Ui.Clear(_content);
+            _content.Append(_current.Root);
+        }
         BuildTree();
     }
 }

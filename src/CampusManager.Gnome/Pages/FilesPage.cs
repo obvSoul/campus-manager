@@ -12,8 +12,8 @@ public sealed class FilesPage : IPage
     readonly GnomeApp _app;
     readonly MainWindow _w;
     readonly string _kind;
-    readonly long? _courseId;
-    readonly string? _category;
+    long? _courseId;
+    string? _category;
     readonly Gtk.ListBox _list = Gtk.ListBox.New();
     readonly Gtk.FlowBox _grid = Gtk.FlowBox.New();
     readonly Dictionary<Gtk.FlowBoxChild, FileItem> _tiles = new();
@@ -92,6 +92,16 @@ public sealed class FilesPage : IPage
         _list.OnRowSelected += (_, e) => Select(e.Row != null && _rows.TryGetValue(e.Row, out var f) ? f : null);
         _list.OnRowActivated += (_, e) => { if (_rows.TryGetValue(e.Row, out var f)) Open(f); };
         _list.AddController(KeyController());
+        // Clic droit : un seul gestionnaire pour toute la liste (pas un par ligne, qui garderait chaque ligne en mémoire).
+        var listRight = Gtk.GestureClick.New();
+        listRight.SetButton(3);
+        listRight.OnPressed += (_, e) =>
+        {
+            if (_list.GetRowAtY((int)e.Y) is not { } row) return;
+            _list.SelectRow(row);
+            ShowMenu(_list, e.X, e.Y);
+        };
+        _list.AddController(listRight);
         var clamp = Adw.Clamp.New();
         clamp.SetMaximumSize(1400);
         clamp.SetChild(_list);
@@ -112,6 +122,15 @@ public sealed class FilesPage : IPage
         _grid.OnChildActivated += (_, e) => { if (_tiles.TryGetValue(e.Child, out var f)) Open(f); };
         _grid.SetMarginStart(18); _grid.SetMarginEnd(18); _grid.SetMarginBottom(24);
         _grid.AddController(KeyController());
+        var gridRight = Gtk.GestureClick.New();
+        gridRight.SetButton(3);
+        gridRight.OnPressed += (_, e) =>
+        {
+            if (_grid.GetChildAtPos((int)e.X, (int)e.Y) is not { } child) return;
+            _grid.SelectChild(child);
+            ShowMenu(_grid, e.X, e.Y);
+        };
+        _grid.AddController(gridRight);
 
         _empty.SetIconName("folder-documents-symbolic");
         _stack.AddNamed(Ui.Scroll(clamp), "list");
@@ -131,7 +150,7 @@ public sealed class FilesPage : IPage
         _split.SetShowSidebar(false);
 
         InstallActions();
-        if (_courseId is { } cid) InstallDrop(cid, _category);
+        if (_kind == "course") InstallDrop();
         Refresh();
     }
 
@@ -178,9 +197,12 @@ public sealed class FilesPage : IPage
         var keep = _selected?.Id;
 
         _list.RemoveAll();
-        _rows.Clear();
         _grid.RemoveAll();
+        foreach (var r in _rows.Keys) r.Dispose();
+        foreach (var t in _tiles.Keys) t.Dispose();
+        _rows.Clear();
         _tiles.Clear();
+        GnomeApp.ScheduleTrim();
         var tiles = _mode is "grid" or "large";
         foreach (var f in FileSort.Apply(_files, _sortKey, _asc, Modified))
         {
@@ -252,7 +274,6 @@ public sealed class FilesPage : IPage
 
         var row = Gtk.ListBoxRow.New();
         row.SetChild(box);
-        AddRightClick(row, () => _list.SelectRow(row));
         return row;
     }
 
@@ -272,7 +293,6 @@ public sealed class FilesPage : IPage
         box.Append(size);
         var row = Gtk.ListBoxRow.New();
         row.SetChild(box);
-        AddRightClick(row, () => _list.SelectRow(row));
         return row;
     }
 
@@ -299,16 +319,7 @@ public sealed class FilesPage : IPage
         box.Append(tag);
         var child = Gtk.FlowBoxChild.New();
         child.SetChild(box);
-        AddRightClick(child, () => _grid.SelectChild(child));
         return child;
-    }
-
-    void AddRightClick(Gtk.Widget w, Action select)
-    {
-        var right = Gtk.GestureClick.New();
-        right.SetButton(3);
-        right.OnPressed += (_, e) => { select(); ShowMenu(w, e.X, e.Y); };
-        w.AddController(right);
     }
 
     // ---------- Actions sur le fichier sélectionné ----------
@@ -423,7 +434,17 @@ public sealed class FilesPage : IPage
     }
 
     /// <summary>Fichiers glissés depuis Fichiers (Nautilus) sur une matière : copiés (ou déplacés s'ils sont déjà dans la bibliothèque).</summary>
-    void InstallDrop(long courseId, string? category)
+    /// <summary>Page « matière » réutilisée : affiche une autre matière ou catégorie.</summary>
+    public void ShowCourse(long? courseId, string? category)
+    {
+        _courseId = courseId;
+        _category = category;
+        _selected = null;
+        _split.SetShowSidebar(false);
+        Refresh();
+    }
+
+    void InstallDrop()
     {
         var drop = Gtk.DropTarget.New(Gdk.FileList.GetGType(), Gdk.DragAction.Copy);
         drop.OnDrop += (_, e) =>
@@ -431,7 +452,8 @@ public sealed class FilesPage : IPage
             if (e.Value.GetBoxed(Gdk.FileList.GetGType()) is not IntPtr ptr || ptr == IntPtr.Zero) return false;
             var paths = Native.FileListPaths(ptr).ToArray();
             if (paths.Length == 0) return false;
-            _w.HandleDrop(paths, courseId, category);
+            if (_courseId is not { } courseId) return false;
+            _w.HandleDrop(paths, courseId, _category);
             return true;
         };
         _split.AddController(drop);

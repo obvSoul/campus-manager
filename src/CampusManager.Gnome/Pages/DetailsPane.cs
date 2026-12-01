@@ -10,6 +10,7 @@ public sealed class DetailsPane
     readonly MainWindow _w;
     readonly Gtk.Box _box = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
     long _shown;
+    readonly Tracker _tracked = new();
 
     public Gtk.Widget Root { get; }
 
@@ -25,6 +26,7 @@ public sealed class DetailsPane
     {
         _shown = id;
         Ui.Clear(_box);
+        _tracked.DisposeAll();
         FileDetails d;
         try { d = Queries.Details(_app.Services.Db, _app.Services.Lib, id); }
         catch { return; }
@@ -60,16 +62,16 @@ public sealed class DetailsPane
         _box.Append(tags);
 
         var actions = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
-        var open = Gtk.Button.NewWithLabel("Ouvrir");
+        var open = _tracked.Add(Gtk.Button.NewWithLabel("Ouvrir"));
         open.AddCssClass("suggested-action");
         open.OnClicked += (_, _) => Ui.Open(d.AbsPath, _w);
         open.SetSensitive(File.Exists(d.AbsPath));
         actions.Append(open);
-        var folder = Gtk.Button.NewFromIconName("folder-open-symbolic");
+        var folder = _tracked.Add(Gtk.Button.NewFromIconName("folder-open-symbolic"));
         folder.SetTooltipText("Ouvrir le dossier");
         folder.OnClicked += (_, _) => Ui.ShowInFolder(d.AbsPath, _w);
         actions.Append(folder);
-        var fav = Gtk.Button.NewFromIconName(f.Favorite ? "starred-symbolic" : "non-starred-symbolic");
+        var fav = _tracked.Add(Gtk.Button.NewFromIconName(f.Favorite ? "starred-symbolic" : "non-starred-symbolic"));
         fav.SetTooltipText(f.Favorite ? "Retirer des favoris" : "Ajouter aux favoris");
         fav.OnClicked += (_, _) => { _app.Services.Lib.SetFavorite(f.Id, !f.Favorite); _app.Services.NotifyChanged(); Show(f.Id); };
         actions.Append(fav);
