@@ -21,6 +21,8 @@ Requires:       xdg-user-dirs
 Requires:       libicu
 Requires:       openssl-libs
 Requires:       glibc-langpack-fr
+# Widget de bureau (fourni avec end4-pC / illogical-impulse).
+Recommends:     quickshell
 
 %description
 Synchronise tes cours EPREL (Moodle de l'UPEC) dans un dossier rangé par semestre,
@@ -30,11 +32,12 @@ Version GNOME (GTK4 + libadwaita).
 %install
 mkdir -p %{buildroot}/opt/campus-manager %{buildroot}%{_bindir} \
          %{buildroot}%{_datadir}/applications %{buildroot}%{_datadir}/metainfo \
-         %{buildroot}%{_datadir}/icons/hicolor/256x256/apps
+         %{buildroot}%{_datadir}/icons/hicolor/256x256/apps %{buildroot}%{_datadir}/campus-manager/widget
 cp -a %{publish_dir}/. %{buildroot}/opt/campus-manager/
 install -m 0755 %{pkg_dir}/campus-manager.sh %{buildroot}%{_bindir}/campus-manager
 install -m 0644 %{pkg_dir}/fr.campusmanager.App.desktop %{buildroot}%{_datadir}/applications/
 install -m 0644 %{pkg_dir}/fr.campusmanager.App.metainfo.xml %{buildroot}%{_datadir}/metainfo/
+install -m 0644 %{pkg_dir}/widget/shell.qml %{buildroot}%{_datadir}/campus-manager/widget/
 install -m 0644 %{icon} %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/fr.campusmanager.App.png
 
 %files
@@ -43,7 +46,11 @@ install -m 0644 %{icon} %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/fr.ca
 %{_datadir}/applications/fr.campusmanager.App.desktop
 %{_datadir}/metainfo/fr.campusmanager.App.metainfo.xml
 %{_datadir}/icons/hicolor/256x256/apps/fr.campusmanager.App.png
+%{_datadir}/campus-manager
 
 %changelog
+* Tue Dec 01 2026 Campus Manager - 0.3.0-1
+- Style end4-pC (couleurs Material du fond d'écran, fenêtre translucide), interface de la version Windows,
+  widget de bureau Quickshell, paramètres manquants, moins de mémoire.
 * Tue Dec 01 2026 Campus Manager - 0.2.0-1
 - Première version Fedora (GTK4 + libadwaita).

@@ -17,7 +17,8 @@ jobs:
     steps:
       - name: Dépendances
         run: |
-          dnf install -y git tar gzip findutils procps-ng \
+          dnf install -y dnf5-plugins && dnf copr enable -y errornointernet/quickshell
+          dnf install -y git tar gzip findutils procps-ng sqlite quickshell sway swaybg grim wtype \
             gtk4 libadwaita webkitgtk6.0 libsecret poppler-utils xdg-user-dirs rpm-build \
             xorg-x11-server-Xvfb xdotool ImageMagick dbus-daemon dbus-tools desktop-file-utils \
             adwaita-icon-theme google-noto-sans-fonts glibc-langpack-fr
@@ -34,17 +35,17 @@ jobs:
         run: dotnet test tests/CampusManager.Portable.Tests --logger "console;verbosity=normal" 2>&1 | tee test.txt
 
       - name: Paquet RPM
-        run: dbus-run-session -- xvfb-run -a bash packaging/fedora/build-rpm.sh 0.2.0 2>&1 | tee rpm.txt
+        run: dbus-run-session -- xvfb-run -a bash packaging/fedora/build-rpm.sh 0.3.0 2>&1 | tee rpm.txt
 
       - name: Installation du paquet (dnf)
         run: |
-          dnf install -y ./packaging/fedora/out/campus-manager-0.2.0-1.x86_64.rpm
+          dnf install -y ./packaging/fedora/out/campus-manager-0.3.0-1.x86_64.rpm
           rpm -qi campus-manager
-          ls -l /usr/bin/campus-manager /usr/share/applications/fr.campusmanager.App.desktop
+          ls -l /usr/bin/campus-manager /usr/share/applications/fr.campusmanager.App.desktop /usr/share/campus-manager/widget/shell.qml
           desktop-file-validate /usr/share/applications/fr.campusmanager.App.desktop
 
-      - name: Captures et mesures (appli installée, écran virtuel, base de démonstration)
-        run: dbus-run-session -- bash packaging/fedora/screenshots.sh /usr/bin/campus-manager shots
+      - name: Captures et mesures (Wayland comme Hyprland, palette end4, widget Quickshell)
+        run: dbus-run-session -- bash packaging/fedora/ci/screenshots-wayland.sh /usr/bin/campus-manager shots
 
       - name: Désinstallation (les données restent)
         run: |

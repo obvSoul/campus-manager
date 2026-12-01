@@ -30,6 +30,17 @@ public sealed partial class EndPalette
         ["outline"] = "#998f80", ["outline_variant"] = "#4d4639", ["error"] = "#ffb4ab", ["on_error"] = "#690005",
     });
 
+    /// <summary>Variante claire de la palette par défaut.</summary>
+    public static EndPalette DefaultLight { get; } = new(new()
+    {
+        ["primary"] = "#795900", ["on_primary"] = "#ffffff", ["primary_container"] = "#ffdea6", ["on_primary_container"] = "#261900",
+        ["secondary_container"] = "#f6e0bb", ["on_secondary_container"] = "#251a04",
+        ["background"] = "#fff8f2", ["surface"] = "#fff8f2", ["surface_container_lowest"] = "#ffffff",
+        ["surface_container_low"] = "#fbf2e7", ["surface_container"] = "#f5ece1", ["surface_container_high"] = "#efe6dc",
+        ["surface_container_highest"] = "#e9e1d6", ["on_surface"] = "#1f1b13", ["on_surface_variant"] = "#4d4639",
+        ["outline"] = "#7f7667", ["outline_variant"] = "#d0c5b4", ["error"] = "#ba1a1a", ["on_error"] = "#ffffff",
+    });
+
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex HexColor();
 

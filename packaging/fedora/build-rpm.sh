@@ -2,7 +2,7 @@
 # Construit le paquet Fedora : tests, publication (.NET inclus), essai de démarrage, rpmbuild.
 # Usage (à la racine du dépôt, sous Fedora) : packaging/fedora/build-rpm.sh [version]
 set -euo pipefail
-VERSION=${1:-0.2.0}
+VERSION=${1:-0.3.0}
 ROOT=$(pwd)
 PKG="$ROOT/packaging/fedora"
 PUB="$PKG/out/publish"

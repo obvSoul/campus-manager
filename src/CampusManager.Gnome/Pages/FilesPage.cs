@@ -13,7 +13,19 @@ public sealed class FilesPage : IPage
     readonly MainWindow _w;
     readonly string _kind;
     readonly long? _courseId;
+    readonly string? _category;
     readonly Gtk.ListBox _list = Gtk.ListBox.New();
+    readonly Gtk.FlowBox _grid = Gtk.FlowBox.New();
+    readonly Dictionary<Gtk.FlowBoxChild, FileItem> _tiles = new();
+    readonly Dictionary<string, Gtk.ToggleButton> _modeButtons = new();
+    string _mode;
+
+    /// <summary>Modes d'affichage, comme sous Windows (réglage <c>settings.uiMode</c>).</summary>
+    public static readonly (string Id, string Label, string Icon)[] Modes =
+    [
+        ("list", "Liste détaillée", "view-list-symbolic"), ("compact", "Vue compacte", "format-justify-fill-symbolic"),
+        ("grid", "Grille", "view-grid-symbolic"), ("large", "Grandes icônes", "view-app-grid-symbolic"),
+    ];
     readonly Gtk.Stack _stack = Gtk.Stack.New();
     readonly Adw.StatusPage _empty = Adw.StatusPage.New();
     readonly Gtk.Label _count = Ui.Label("", "dim-label", "caption");
@@ -30,9 +42,10 @@ public sealed class FilesPage : IPage
     AppServices S => _app.Services;
     public Gtk.Widget Root => _split;
 
-    public FilesPage(GnomeApp app, MainWindow w, string kind, long? courseId)
+    public FilesPage(GnomeApp app, MainWindow w, string kind, long? courseId, string? category = null)
     {
-        _app = app; _w = w; _kind = kind; _courseId = courseId;
+        _app = app; _w = w; _kind = kind; _courseId = courseId; _category = category;
+        _mode = Modes.Any(m => m.Id == S.Setting("uiMode")) ? S.Setting("uiMode")! : "list";
         (_sortKey, _asc) = FileSort.Parse(S.Setting("uiSort"));
         _details = new DetailsPane(app, w);
 
@@ -53,35 +66,56 @@ public sealed class FilesPage : IPage
         _dir.AddCssClass("flat");
         _dir.OnClicked += (_, _) => SetSort(_sortKey, !_asc);
         bar.Append(_dir);
+        var seg = Gtk.Box.New(Gtk.Orientation.Horizontal, 2);
+        seg.AddCssClass("cm-seg");
+        Gtk.ToggleButton? group = null;
+        foreach (var (id, label, icon) in Modes)
+        {
+            var b = Gtk.ToggleButton.New();
+            b.SetIconName(icon);
+            b.SetTooltipText(label);
+            if (group == null) group = b; else b.SetGroup(group);
+            b.SetActive(id == _mode);
+            var mode = id;
+            b.OnToggled += (_, _) => { if (b.GetActive() && mode != _mode) { _mode = mode; S.SetSetting("uiMode", mode); Refresh(); } };
+            _modeButtons[id] = b;
+            seg.Append(b);
+        }
+        seg.SetMarginStart(6);
+        bar.Append(seg);
 
         // ----- Liste -----
         _list.AddCssClass("boxed-list");
         _list.SetSelectionMode(Gtk.SelectionMode.Single);
         _list.SetActivateOnSingleClick(false); // double-clic (ou Entrée) : ouvrir
         _list.SetValign(Gtk.Align.Start);
-        _list.OnRowSelected += (_, e) =>
-        {
-            _selected = e.Row != null && _rows.TryGetValue(e.Row, out var f) ? f : null;
-            if (_selected != null) { _details.Show(_selected.Id); _split.SetShowSidebar(true); }
-            else _split.SetShowSidebar(false);
-        };
+        _list.OnRowSelected += (_, e) => Select(e.Row != null && _rows.TryGetValue(e.Row, out var f) ? f : null);
         _list.OnRowActivated += (_, e) => { if (_rows.TryGetValue(e.Row, out var f)) Open(f); };
-        var keys = Gtk.EventControllerKey.New();
-        keys.OnKeyPressed += (_, e) =>
-        {
-            if (_selected is not { } f) return false;
-            if (e.Keyval == Gdk.Constants.KEY_F2) { Rename(f); return true; }
-            if (e.Keyval == Gdk.Constants.KEY_Delete) { Trash(f); return true; }
-            return false;
-        };
-        _list.AddController(keys);
+        _list.AddController(KeyController());
         var clamp = Adw.Clamp.New();
         clamp.SetMaximumSize(1400);
         clamp.SetChild(_list);
         clamp.SetMarginStart(18); clamp.SetMarginEnd(18); clamp.SetMarginBottom(24);
 
+        // Grille et grandes icônes.
+        _grid.SetSelectionMode(Gtk.SelectionMode.Single);
+        _grid.SetActivateOnSingleClick(false);
+        _grid.SetHomogeneous(true);
+        _grid.SetValign(Gtk.Align.Start);
+        _grid.SetColumnSpacing(10); _grid.SetRowSpacing(10);
+        _grid.SetMaxChildrenPerLine(12);
+        _grid.OnSelectedChildrenChanged += (_, _) =>
+        {
+            var c = _tiles.Keys.FirstOrDefault(t => t.IsSelected());
+            Select(c != null ? _tiles[c] : null);
+        };
+        _grid.OnChildActivated += (_, e) => { if (_tiles.TryGetValue(e.Child, out var f)) Open(f); };
+        _grid.SetMarginStart(18); _grid.SetMarginEnd(18); _grid.SetMarginBottom(24);
+        _grid.AddController(KeyController());
+
         _empty.SetIconName("folder-documents-symbolic");
         _stack.AddNamed(Ui.Scroll(clamp), "list");
+        _stack.AddNamed(Ui.Scroll(_grid), "grid");
         _stack.AddNamed(_empty, "empty");
         _stack.SetVexpand(true);
 
@@ -97,8 +131,28 @@ public sealed class FilesPage : IPage
         _split.SetShowSidebar(false);
 
         InstallActions();
-        if (_courseId is { } cid) InstallDrop(cid);
+        if (_courseId is { } cid) InstallDrop(cid, _category);
         Refresh();
+    }
+
+    Gtk.EventControllerKey KeyController()
+    {
+        var keys = Gtk.EventControllerKey.New();
+        keys.OnKeyPressed += (_, e) =>
+        {
+            if (_selected is not { } f) return false;
+            if (e.Keyval == Gdk.Constants.KEY_F2) { Rename(f); return true; }
+            if (e.Keyval == Gdk.Constants.KEY_Delete) { Trash(f); return true; }
+            return false;
+        };
+        return keys;
+    }
+
+    void Select(FileItem? f)
+    {
+        _selected = f;
+        if (f != null) { _details.Show(f.Id); _split.SetShowSidebar(true); }
+        else _split.SetShowSidebar(false);
     }
 
     FileQuery Query()
@@ -110,7 +164,7 @@ public sealed class FilesPage : IPage
             "recent" => new FileQuery { Recent = true, Limit = 60 },
             "favorites" => new FileQuery { Favorites = true },
             "tdtp" => new FileQuery { Categories = ["TD", "TP", "Exercices", "Corrections"] },
-            "course" => new FileQuery { CourseId = _courseId },
+            "course" => new FileQuery { CourseId = _courseId, Category = _category },
             _ => new FileQuery(),
         };
     }
@@ -125,9 +179,20 @@ public sealed class FilesPage : IPage
 
         _list.RemoveAll();
         _rows.Clear();
+        _grid.RemoveAll();
+        _tiles.Clear();
+        var tiles = _mode is "grid" or "large";
         foreach (var f in FileSort.Apply(_files, _sortKey, _asc, Modified))
         {
-            var row = Row(f, showCourse, snippets.GetValueOrDefault(f.Id));
+            if (tiles)
+            {
+                var tile = Tile(f, _mode == "large");
+                _tiles[tile] = f;
+                _grid.Append(tile);
+                if (f.Id == keep) _grid.SelectChild(tile);
+                continue;
+            }
+            var row = _mode == "compact" ? CompactRow(f, showCourse) : Row(f, showCourse, snippets.GetValueOrDefault(f.Id));
             _rows[row] = f;
             _list.Append(row);
             if (f.Id == keep) _list.SelectRow(row);
@@ -138,7 +203,7 @@ public sealed class FilesPage : IPage
         _empty.SetDescription(q.Search != null ? "Essaie un autre mot : la recherche lit aussi le texte des PDF, Word et PowerPoint."
             : _kind == "favorites" ? "Clic droit sur un fichier > Ajouter aux favoris."
             : _courseId != null ? "Glisse des fichiers ici depuis Fichiers pour les ajouter à cette matière." : "");
-        _stack.SetVisibleChildName(_files.Count == 0 ? "empty" : "list");
+        _stack.SetVisibleChildName(_files.Count == 0 ? "empty" : tiles ? "grid" : "list");
         if (keep != null && _files.All(f => f.Id != keep)) _split.SetShowSidebar(false);
     }
 
@@ -187,11 +252,63 @@ public sealed class FilesPage : IPage
 
         var row = Gtk.ListBoxRow.New();
         row.SetChild(box);
+        AddRightClick(row, () => _list.SelectRow(row));
+        return row;
+    }
+
+    /// <summary>Vue compacte : une ligne par fichier.</summary>
+    Gtk.ListBoxRow CompactRow(FileItem f, bool showCourse)
+    {
+        var box = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
+        box.SetMarginTop(3); box.SetMarginBottom(3); box.SetMarginStart(12); box.SetMarginEnd(12);
+        var name = Ui.Label(f.Name);
+        name.SetHexpand(true);
+        box.Append(name);
+        if (showCourse) { var c = Ui.Label(f.Course, "caption", "dim-label"); c.SetMaxWidthChars(28); box.Append(c); }
+        box.Append(Ui.CategoryTag(f.Category));
+        var size = Ui.Label(Fmt.Size(f.Size), "caption", "dim-label");
+        size.SetSizeRequest(60, -1);
+        size.SetXalign(1);
+        box.Append(size);
+        var row = Gtk.ListBoxRow.New();
+        row.SetChild(box);
+        AddRightClick(row, () => _list.SelectRow(row));
+        return row;
+    }
+
+    /// <summary>Tuile de la grille (ou des grandes icônes).</summary>
+    Gtk.FlowBoxChild Tile(FileItem f, bool large)
+    {
+        var box = Gtk.Box.New(Gtk.Orientation.Vertical, 8);
+        box.AddCssClass("cm-tile");
+        box.SetSizeRequest(large ? 190 : 140, large ? 210 : 150);
+        var badge = (Gtk.Label)Ui.KindBadge(f.Ext);
+        badge.AddCssClass(large ? "cm-huge-kind" : "cm-big-kind");
+        badge.SetHalign(Gtk.Align.Center);
+        box.Append(badge);
+        var name = Gtk.Label.New(f.Name);
+        name.SetWrap(true);
+        name.SetWrapMode(Pango.WrapMode.WordChar);
+        name.SetLines(2);
+        name.SetEllipsize(Pango.EllipsizeMode.End);
+        name.SetJustify(Gtk.Justification.Center);
+        name.SetTooltipText(f.Name);
+        box.Append(name);
+        var tag = Ui.CategoryTag(f.Category);
+        tag.SetHalign(Gtk.Align.Center);
+        box.Append(tag);
+        var child = Gtk.FlowBoxChild.New();
+        child.SetChild(box);
+        AddRightClick(child, () => _grid.SelectChild(child));
+        return child;
+    }
+
+    void AddRightClick(Gtk.Widget w, Action select)
+    {
         var right = Gtk.GestureClick.New();
         right.SetButton(3);
-        right.OnPressed += (_, e) => { _list.SelectRow(row); ShowMenu(row, e.X, e.Y); };
-        row.AddController(right);
-        return row;
+        right.OnPressed += (_, e) => { select(); ShowMenu(w, e.X, e.Y); };
+        w.AddController(right);
     }
 
     // ---------- Actions sur le fichier sélectionné ----------
@@ -306,7 +423,7 @@ public sealed class FilesPage : IPage
     }
 
     /// <summary>Fichiers glissés depuis Fichiers (Nautilus) sur une matière : copiés (ou déplacés s'ils sont déjà dans la bibliothèque).</summary>
-    void InstallDrop(long courseId)
+    void InstallDrop(long courseId, string? category)
     {
         var drop = Gtk.DropTarget.New(Gdk.FileList.GetGType(), Gdk.DragAction.Copy);
         drop.OnDrop += (_, e) =>
@@ -314,7 +431,7 @@ public sealed class FilesPage : IPage
             if (e.Value.GetBoxed(Gdk.FileList.GetGType()) is not IntPtr ptr || ptr == IntPtr.Zero) return false;
             var paths = Native.FileListPaths(ptr).ToArray();
             if (paths.Length == 0) return false;
-            _w.HandleDrop(paths, courseId, null);
+            _w.HandleDrop(paths, courseId, category);
             return true;
         };
         _split.AddController(drop);

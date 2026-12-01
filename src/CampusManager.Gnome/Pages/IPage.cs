@@ -11,11 +11,11 @@ public interface IPage
 /// <summary>Crée la page demandée.</summary>
 public static class PageFactory
 {
-    public static IPage Create(GnomeApp app, MainWindow window, string page, long? courseId) => page switch
+    public static IPage Create(GnomeApp app, MainWindow window, string page, long? courseId, string? category = null) => page switch
     {
         "home" => new HomePage(app, window),
         "assignments" => new AssignmentsPage(app),
-        "files" or "tdtp" or "recent" or "favorites" or "course" => new FilesPage(app, window, page, courseId),
+        "files" or "tdtp" or "recent" or "favorites" or "course" => new FilesPage(app, window, page, courseId, category),
         _ => new Placeholder(page),
     };
 }

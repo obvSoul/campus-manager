@@ -48,6 +48,7 @@ public sealed class Background
     async Task RunAsync(long started)
     {
         var st = await S.SyncAsync(relogin: false, interactive: false);
+        GnomeApp.TrimMemory();
         var n = Notify;
         if (st.NeedsLogin)
         {

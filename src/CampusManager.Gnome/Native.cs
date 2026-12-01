@@ -10,6 +10,11 @@ static partial class Native
     [LibraryImport("libglib-2.0.so.0")] private static partial void g_free(IntPtr p);
     [LibraryImport("libglib-2.0.so.0")] private static partial void g_slist_free(IntPtr list);
 
+    [LibraryImport("libc")] private static partial int malloc_trim(nuint pad);
+
+    /// <summary>Rend au système la mémoire libérée par GTK (le tas C ne rétrécit pas tout seul).</summary>
+    public static void TrimNativeHeap() { try { malloc_trim(0); } catch { /* libc sans malloc_trim */ } }
+
     [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)] private static partial int setenv(string name, string value, int overwrite);
 
     /// <summary>

@@ -1,3 +1,5 @@
+using CampusManager.Core.Queries;
+
 namespace CampusManager.Gnome;
 
 /// <summary>Paramètres (fenêtre de préférences GNOME).</summary>
@@ -102,19 +104,93 @@ public static class SettingsDialog
         // ----- Apparence -----
         var look = Adw.PreferencesGroup.New();
         look.SetTitle("Apparence");
+        look.SetDescription("Style d'end4-pC : couleurs Material tirées de ton fond d'écran, fond translucide flouté par Hyprland.");
         var theme = Adw.ComboRow.New();
-        theme.SetTitle("Thème");
-        string[] themes = ["system", "light", "dark"];
-        theme.SetModel(Gtk.StringList.New(["Comme le système", "Clair", "Sombre"]));
-        theme.SetSelected((uint)Math.Max(0, Array.IndexOf(themes, S.Setting("gnomeTheme") ?? "system")));
+        theme.SetTitle("Thème de l'appli");
+        theme.SetSubtitle("Utilisé quand l'appli ne suit pas les couleurs d'end4");
+        theme.SetModel(Gtk.StringList.New(["Sombre", "Clair"]));
+        theme.SetSelected(app.Theme.Theme == "light" ? 1u : 0u);
+        theme.SetSensitive(!app.Theme.FollowEnd4);
         theme.OnNotify += (_, e) =>
         {
             if (e.Pspec.GetName() != "selected") return;
-            S.SetSetting("gnomeTheme", themes[(int)theme.GetSelected()]);
-            GnomeApp.ApplyTheme(themes[(int)theme.GetSelected()]);
+            S.SetSetting("gnomeTheme", theme.GetSelected() == 1 ? "light" : "dark");
+            app.Theme.Apply();
         };
+        look.Add(Switch("Suivre les couleurs d'end4", app.Theme.UsingEnd4 ? "Couleurs du fond d'écran actuel" : "Palette d'end4 introuvable : couleurs par défaut",
+            app.Theme.FollowEnd4, v => { S.SetSetting("followEnd4", v ? "1" : "0"); theme.SetSensitive(!v); app.Theme.Apply(); }));
         look.Add(theme);
+        var opacity = Adw.ActionRow.New();
+        opacity.SetTitle("Opacité du fond de la fenêtre");
+        opacity.SetSubtitle("Plus bas : on voit davantage ce qu'il y a derrière (flouté par Hyprland)");
+        var scale = Gtk.Scale.NewWithRange(Gtk.Orientation.Horizontal, 20, 100, 1);
+        scale.SetValue(Math.Round(app.Theme.Opacity * 100));
+        scale.SetSizeRequest(180, -1);
+        scale.SetDrawValue(true);
+        scale.SetValuePos(Gtk.PositionType.Left);
+        scale.SetValign(Gtk.Align.Center);
+        scale.OnValueChanged += (_, _) =>
+        {
+            S.SetSetting("uiOpacity", (scale.GetValue() / 100).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            app.Theme.Apply();
+        };
+        opacity.AddSuffix(scale);
+        look.Add(opacity);
+        var mode = Adw.ComboRow.New();
+        mode.SetTitle("Affichage des fichiers");
+        mode.SetModel(Gtk.StringList.New(Pages.FilesPage.Modes.Select(m => m.Label).ToArray()));
+        mode.SetSelected((uint)Math.Max(0, Array.FindIndex(Pages.FilesPage.Modes, m => m.Id == S.Setting("uiMode"))));
+        mode.OnNotify += (_, e) =>
+        {
+            if (e.Pspec.GetName() != "selected") return;
+            S.SetSetting("uiMode", Pages.FilesPage.Modes[(int)mode.GetSelected()].Id);
+            S.NotifyChanged();
+        };
+        look.Add(mode);
         page.Add(look);
+
+        // ----- Widget de bureau -----
+        var wh = app.Widget;
+        var ws = wh.Settings;
+        var widget = Adw.PreferencesGroup.New();
+        widget.SetTitle("Widget de bureau");
+        widget.SetDescription(wh.Available
+            ? "Cartes au style d'end4-pC posées sur le bureau (sous les fenêtres). Un clic ouvre la page correspondante."
+            : "Quickshell est introuvable : installe-le (il est fourni avec end4-pC) pour afficher le widget.");
+        void SetW(Action<WidgetSettings> change) => wh.Update(change);
+        widget.Add(Switch("Afficher le widget", null, ws.Enabled, v => SetW(x => x.Enabled = v)));
+        widget.Add(Switch("Devoirs à venir", null, ws.Sections.Assignments, v => SetW(x => x.Sections.Assignments = v)));
+        widget.Add(Switch("TD / TP récents", null, ws.Sections.Work, v => SetW(x => x.Sections.Work = v)));
+        widget.Add(Switch("Dernières publications", null, ws.Sections.Recent, v => SetW(x => x.Sections.Recent = v)));
+        widget.Add(Switch("Progression", null, ws.Sections.Progress, v => SetW(x => x.Sections.Progress = v)));
+        var corner = Adw.ComboRow.New();
+        corner.SetTitle("Position");
+        string[] corners = ["top-left", "top-right", "bottom-left", "bottom-right"];
+        corner.SetModel(Gtk.StringList.New(["En haut à gauche", "En haut à droite", "En bas à gauche", "En bas à droite"]));
+        corner.SetSelected((uint)Math.Max(0, Array.IndexOf(corners, ws.Corner)));
+        corner.OnNotify += (_, e) => { if (e.Pspec.GetName() == "selected") SetW(x => x.Corner = corners[(int)corner.GetSelected()]); };
+        widget.Add(corner);
+        var margin = Adw.SpinRow.NewWithRange(0, 400, 4);
+        margin.SetTitle("Marge au bord de l'écran (px)");
+        margin.SetValue(ws.Margin);
+        margin.OnNotify += (_, e) => { if (e.Pspec.GetName() == "value") SetW(x => x.Margin = (int)margin.GetValue()); };
+        widget.Add(margin);
+        var wop = Adw.ActionRow.New();
+        wop.SetTitle("Opacité du fond des cartes");
+        var wscale = Gtk.Scale.NewWithRange(Gtk.Orientation.Horizontal, 0, 100, 1);
+        wscale.SetValue(Math.Round(ws.Opacity * 100));
+        wscale.SetSizeRequest(180, -1);
+        wscale.SetDrawValue(true);
+        wscale.SetValuePos(Gtk.PositionType.Left);
+        wscale.SetValign(Gtk.Align.Center);
+        wscale.OnValueChanged += (_, _) => SetW(x => x.Opacity = wscale.GetValue() / 100);
+        wop.AddSuffix(wscale);
+        widget.Add(wop);
+        var showNow = Adw.ButtonRow.New();
+        showNow.SetTitle("Afficher maintenant");
+        showNow.OnActivated += (_, _) => { SetW(x => x.Enabled = true); wh.Restart(); };
+        widget.Add(showNow);
+        page.Add(widget);
 
         // ----- Démarrage -----
         var start = Adw.PreferencesGroup.New();
@@ -122,9 +198,9 @@ public static class SettingsDialog
         start.Add(Switch("Lancer à l'ouverture de session", "Sans fenêtre : synchronisation et notifications en arrière-plan. Fermer la fenêtre laisse alors Campus Manager tourner.",
             app.Autostart.IsEnabled, app.SetAutostart));
         var quit = Adw.ButtonRow.New();
-        quit.SetTitle("Quitter complètement");
+        quit.SetTitle("Quitter complètement (arrête aussi le widget)");
         quit.AddCssClass("destructive-action");
-        quit.OnActivated += (_, _) => app.App.Quit();
+        quit.OnActivated += (_, _) => app.QuitAll();
         start.Add(quit);
         page.Add(start);
 

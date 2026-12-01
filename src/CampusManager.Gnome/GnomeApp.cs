@@ -16,6 +16,8 @@ public sealed class GnomeApp : IDisposable
     public Adw.Application App { get; }
 
     public Background Background { get; }
+    public EndTheme Theme { get; }
+    public WidgetHost Widget { get; }
     public LinuxAutostart Autostart { get; }
 
     MainWindow? _window;
@@ -43,10 +45,13 @@ public sealed class GnomeApp : IDisposable
         var showPage = Gio.SimpleAction.New("show-page", GLib.VariantType.New("s"));
         showPage.OnActivate += (_, e) => ShowWindow(e.Parameter?.GetString(out nuint _) is { Length: > 0 } p ? p : null);
         app.AddAction(showPage);
+        var syncAction = Gio.SimpleAction.New("sync", null);
+        syncAction.OnActivate += async (_, _) => { ShowWindow(); if (_window != null) await _window.RunSync(); };
+        app.AddAction(syncAction);
 
         // Déjà enregistrée (Program.cs) : le signal « startup » est passé, l'écran est prêt.
         Ui.LoadCss();
-        ApplyTheme(Services.Setting("gnomeTheme") ?? "system");
+        Theme = new EndTheme(Services);
 
         // Démarrage avec la session : activé par défaut une fois, comme sous Windows (pas pour un essai CAMPUS_DATA_DIR).
         var exe = File.Exists("/usr/bin/campus-manager") ? "/usr/bin/campus-manager" : Environment.ProcessPath ?? "campus-manager";
@@ -56,6 +61,8 @@ public sealed class GnomeApp : IDisposable
 
         Background = new Background(this);
         Background.Start();
+        Widget = new WidgetHost(this);
+        Widget.Init();
         Services.ScheduleIndex();
 
         app.OnActivate += (_, _) =>
@@ -73,7 +80,13 @@ public sealed class GnomeApp : IDisposable
         if (_window == null)
         {
             _window = new MainWindow(this);
-            _window.OnCloseRequest += (_, _) => { _window = null; return false; };
+            _window.OnCloseRequest += (_, _) =>
+            {
+                _window = null;
+                // Fenêtre fermée : on rend sa mémoire (widgets GTK, pages) une fois qu'elle est détruite.
+                GLib.Functions.TimeoutAddSeconds(GLib.Constants.PRIORITY_DEFAULT_IDLE, 2, () => { TrimMemory(); return false; });
+                return false;
+            };
         }
         if (page != null) _window.ShowPage(page);
         _window.Present();
@@ -95,15 +108,27 @@ public sealed class GnomeApp : IDisposable
         if (on) App.Hold(); else App.Release();
     }
 
-    public static void ApplyTheme(string theme) => Adw.StyleManager.GetDefault().SetColorScheme(theme switch
+    /// <summary>Compacte le tas .NET puis rend au système la mémoire libre du tas C.</summary>
+    public static void TrimMemory()
     {
-        "light" => Adw.ColorScheme.ForceLight,
-        "dark" => Adw.ColorScheme.ForceDark,
-        _ => Adw.ColorScheme.Default,
-    });
+        GC.Collect(2, GCCollectionMode.Aggressive, true, true);
+        GC.WaitForPendingFinalizers();
+        Native.TrimNativeHeap();
+    }
+
+    /// <summary>Quitte l'appli et arrête le widget.</summary>
+    public void QuitAll()
+    {
+        Widget.Stop();
+        App.Quit();
+    }
 
     /// <summary>Exécute <paramref name="action"/> sur le fil GTK (depuis n'importe quel thread).</summary>
     public static void OnUi(Action action) => GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT_IDLE, () => { action(); return false; });
 
-    public void Dispose() => Services.Dispose();
+    public void Dispose()
+    {
+        Widget?.Stop();
+        Services.Dispose();
+    }
 }
