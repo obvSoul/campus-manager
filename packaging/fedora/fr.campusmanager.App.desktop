@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Campus Manager
+GenericName=Cours EPREL
+Comment=Tes cours EPREL (UPEC) rangés sur ton PC, tes devoirs et la recherche dans tes fichiers
+Exec=campus-manager
+Icon=fr.campusmanager.App
+Terminal=false
+Categories=Education;Office;GTK;
+Keywords=EPREL;UPEC;Moodle;cours;devoirs;
+StartupNotify=true
+DBusActivatable=false

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>fr.campusmanager.App</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Campus Manager</name>
+  <summary>Tes cours EPREL (UPEC) rangés sur ton PC</summary>
+  <description>
+    <p>Synchronise tes cours EPREL (Moodle de l'UPEC) dans un dossier rangé par semestre, matière et catégorie,
+       suit tes devoirs et cherche dans le texte de tes fichiers.</p>
+  </description>
+  <launchable type="desktop-id">fr.campusmanager.App.desktop</launchable>
+  <url type="homepage">https://github.com/obvSoul/campus-manager</url>
+  <releases>
+    <release version="0.2.0" date="2026-12-01"/>
+  </releases>
+</component>

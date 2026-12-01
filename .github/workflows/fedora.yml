@@ -19,7 +19,7 @@ jobs:
         run: |
           dnf install -y git tar gzip findutils procps-ng \
             gtk4 libadwaita webkitgtk6.0 libsecret poppler-utils xdg-user-dirs rpm-build \
-            xorg-x11-server-Xvfb xdotool ImageMagick dbus-daemon dbus-tools \
+            xorg-x11-server-Xvfb xdotool ImageMagick dbus-daemon dbus-tools desktop-file-utils \
             adwaita-icon-theme google-noto-sans-fonts glibc-langpack-fr
           dnf install -y dotnet-sdk-10.0 || {
             curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
@@ -33,11 +33,25 @@ jobs:
       - name: Tests du moteur (Linux)
         run: dotnet test tests/CampusManager.Portable.Tests --logger "console;verbosity=normal" 2>&1 | tee test.txt
 
-      - name: Compilation de l'appli GNOME
-        run: dotnet publish src/CampusManager.Gnome -c Release --self-contained -p:PublishReadyToRun=true -o out/gnome
+      - name: Paquet RPM
+        run: bash packaging/fedora/build-rpm.sh 0.2.0 2>&1 | tee rpm.txt
 
-      - name: Captures et mesures (écran virtuel, base de démonstration)
-        run: dbus-run-session -- bash packaging/fedora/screenshots.sh "$PWD/out/gnome/campus-manager" shots
+      - name: Installation du paquet (dnf)
+        run: |
+          dnf install -y ./packaging/fedora/out/campus-manager-0.2.0-1.x86_64.rpm
+          rpm -qi campus-manager
+          ls -l /usr/bin/campus-manager /usr/share/applications/fr.campusmanager.App.desktop
+          desktop-file-validate /usr/share/applications/fr.campusmanager.App.desktop
+
+      - name: Captures et mesures (appli installée, écran virtuel, base de démonstration)
+        run: dbus-run-session -- bash packaging/fedora/screenshots.sh /usr/bin/campus-manager shots
+
+      - name: Désinstallation (les données restent)
+        run: |
+          mkdir -p ~/.local/share/campus-manager && echo garde > ~/.local/share/campus-manager/temoin
+          dnf remove -y campus-manager
+          test ! -e /usr/bin/campus-manager && test ! -d /opt/campus-manager
+          test -f ~/.local/share/campus-manager/temoin && echo "données conservées après désinstallation"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -45,4 +59,6 @@ jobs:
           name: fedora-resultats
           path: |
             test.txt
+            rpm.txt
             shots/
+            packaging/fedora/out/*.rpm
