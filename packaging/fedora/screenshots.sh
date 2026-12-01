@@ -81,3 +81,29 @@ sleep 5
 mem $APP "RAM accueil AVEC OpenGL (comparaison)" | tee -a "$OUT/mesures.txt"
 kill $APP
 cp "$DEMO/data/logs/campus.log" "$OUT/" 2>/dev/null || true
+
+# Connexion UPEC simulée : faux EPREL qui renvoie moodlemobile://token=… ; le jeton doit être intercepté et gardé.
+wait $APP 2>/dev/null || true
+cp -r "$DEMO/data" "$DEMO/data-login"
+python3 packaging/fedora/fake-moodle.py 8765 2> "$OUT/fake-moodle.log" &
+FAKE=$!
+sleep 1
+# Conteneur sans espaces de noms : le bac à sable de WebKit ne peut pas démarrer (inutile sur un vrai PC).
+CAMPUS_DATA_DIR="$DEMO/data-login" EPREL_URL=http://127.0.0.1:8765 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
+  "$EXE" >> "$OUT/app.log" 2>&1 &
+APP=$!
+xdotool search --sync --onlyvisible --name "Campus Manager" > /dev/null; sleep 2
+xdotool mousemove 27 27 click 1     # bouton « Synchroniser » : pas de jeton, la fenêtre de connexion s'ouvre
+for i in $(seq 1 40); do [ -f "$DEMO/data-login/token" ] && break; sleep 0.5; done
+sleep 2
+import -window root "$OUT/13-apres-connexion.png"
+if [ -f "$DEMO/data-login/token" ] && [ "$(cat "$DEMO/data-login/token")" = "jeton-de-test-0123456789" ]; then
+  echo "connexion simulée : jeton intercepté et gardé (fichier 0600 : $(stat -c %a "$DEMO/data-login/token"))" | tee -a "$OUT/mesures.txt"
+else
+  echo "connexion simulée : ÉCHEC, aucun jeton" | tee -a "$OUT/mesures.txt"
+  cp "$DEMO/data-login/logs/campus.log" "$OUT/campus-login.log" 2>/dev/null || true
+  kill $APP $FAKE; exit 1
+fi
+grep -c "jeton-de-test" "$DEMO/data-login/logs/campus.log" > /dev/null && { echo "ÉCHEC : le jeton apparaît dans le journal"; exit 1; } || true
+cp "$DEMO/data-login/logs/campus.log" "$OUT/campus-login.log"
+kill $APP $FAKE
