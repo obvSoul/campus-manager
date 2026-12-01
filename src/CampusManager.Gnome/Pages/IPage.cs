@@ -13,6 +13,7 @@ public static class PageFactory
 {
     public static IPage Create(GnomeApp app, MainWindow window, string page, long? courseId) => page switch
     {
+        "home" => new HomePage(app, window),
         _ => new Placeholder(page),
     };
 }

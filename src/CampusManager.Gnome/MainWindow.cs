@@ -51,7 +51,7 @@ public sealed class MainWindow : Adw.ApplicationWindow
         var sideHeader = Adw.HeaderBar.New();
         sideHeader.SetTitleWidget(Adw.WindowTitle.New("Campus Manager", ""));
         _syncButton.SetTooltipText("Synchroniser avec EPREL");
-        _syncButton.OnClicked += async (_, _) => await _app.Services.SyncAsync(relogin: false);
+        _syncButton.OnClicked += async (_, _) => await RunSync();
         sideHeader.PackStart(_syncButton);
         var sideToolbar = Adw.ToolbarView.New();
         sideToolbar.AddTopBar(sideHeader);
@@ -78,7 +78,8 @@ public sealed class MainWindow : Adw.ApplicationWindow
         var bp = Adw.Breakpoint.New(Adw.BreakpointCondition.Parse("max-width: 640sp"));
         bp.AddSetter(_split, "collapsed", new GObject.Value(true));
         AddBreakpoint(bp);
-        SetContent(_split);
+        _toasts.SetChild(_split);
+        SetContent(_toasts);
 
         BuildNav();
         Navigate("home", null);
@@ -100,6 +101,16 @@ public sealed class MainWindow : Adw.ApplicationWindow
         _syncButton.SetSensitive(!s.Running);
         _title.SetSubtitle(s.Running ? s.Message : "");
     });
+
+    /// <summary>Synchronisation demandée à la main : la fenêtre de connexion UPEC peut s'ouvrir.</summary>
+    public async Task RunSync()
+    {
+        var st = await _app.Services.SyncAsync(relogin: false);
+        if (st.Message.Length > 0) ShowToast(st.Message);
+    }
+
+    readonly Adw.ToastOverlay _toasts = Adw.ToastOverlay.New();
+    public void ShowToast(string message) => _toasts.AddToast(Adw.Toast.New(GLib.Markup.EscapeText(message)));
 
     Gtk.MenuButton MakeMenuButton()
     {
@@ -189,7 +200,7 @@ public sealed class MainWindow : Adw.ApplicationWindow
         BuildNav();
     }
 
-    void Navigate(string page, long? courseId)
+    public void Navigate(string page, long? courseId)
     {
         _currentId = page;
         _currentCourse = courseId;
