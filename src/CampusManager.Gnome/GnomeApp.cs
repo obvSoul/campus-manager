@@ -15,7 +15,11 @@ public sealed class GnomeApp : IDisposable
     public AppServices Services { get; }
     public Adw.Application App { get; }
 
+    public Background Background { get; }
+    public LinuxAutostart Autostart { get; }
+
     MainWindow? _window;
+    bool _held;
     readonly bool _startHidden;
     readonly string? _startPage;
     bool _activatedOnce;
@@ -40,12 +44,25 @@ public sealed class GnomeApp : IDisposable
         showPage.OnActivate += (_, e) => ShowWindow(e.Parameter?.GetString(out nuint _) is { Length: > 0 } p ? p : null);
         app.AddAction(showPage);
 
-        app.OnStartup += (_, _) => Ui.LoadCss();
+        // Déjà enregistrée (Program.cs) : le signal « startup » est passé, l'écran est prêt.
+        Ui.LoadCss();
+        ApplyTheme(Services.Setting("gnomeTheme") ?? "system");
+
+        // Démarrage avec la session : activé par défaut une fois, comme sous Windows (pas pour un essai CAMPUS_DATA_DIR).
+        var exe = File.Exists("/usr/bin/campus-manager") ? "/usr/bin/campus-manager" : Environment.ProcessPath ?? "campus-manager";
+        Autostart = new LinuxAutostart(LinuxAutostart.ConfigHome(Environment.GetEnvironmentVariable), exe);
+        if (Services.Setting("autostart") == null && Environment.GetEnvironmentVariable("CAMPUS_DATA_DIR") == null) SetAutostart(true);
+        else if (Autostart.IsEnabled) KeepRunning(true);
+
+        Background = new Background(this);
+        Background.Start();
+        Services.ScheduleIndex();
+
         app.OnActivate += (_, _) =>
         {
             var first = !_activatedOnce;
             _activatedOnce = true;
-            if (first && _startHidden) { app.Hold(); return; }
+            if (first && _startHidden) { KeepRunning(true); return; }
             ShowWindow(first ? _startPage : null);
         };
     }
@@ -61,6 +78,29 @@ public sealed class GnomeApp : IDisposable
         if (page != null) _window.ShowPage(page);
         _window.Present();
     }
+
+    /// <summary>Démarrage avec la session ; il garde aussi l'appli active fenêtre fermée (synchro en arrière-plan).</summary>
+    public void SetAutostart(bool on)
+    {
+        try { Autostart.Set(on); } catch (Exception e) { Services.Log($"autostart : {e.Message}"); }
+        Services.SetSetting("autostart", on ? "1" : "0");
+        KeepRunning(on || _startHidden);
+    }
+
+    /// <summary>Sans fenêtre, GTK quitte l'appli ; « Hold » la garde active pour la synchro et les notifications.</summary>
+    void KeepRunning(bool on)
+    {
+        if (on == _held) return;
+        _held = on;
+        if (on) App.Hold(); else App.Release();
+    }
+
+    public static void ApplyTheme(string theme) => Adw.StyleManager.GetDefault().SetColorScheme(theme switch
+    {
+        "light" => Adw.ColorScheme.ForceLight,
+        "dark" => Adw.ColorScheme.ForceDark,
+        _ => Adw.ColorScheme.Default,
+    });
 
     /// <summary>Exécute <paramref name="action"/> sur le fil GTK (depuis n'importe quel thread).</summary>
     public static void OnUi(Action action) => GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT_IDLE, () => { action(); return false; });

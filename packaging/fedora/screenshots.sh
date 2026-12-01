@@ -11,7 +11,7 @@ mem() {
 # Les 12 plus gros postes de mémoire privée, par bibliothèque.
 top() {
   awk '/^[0-9a-f]+-[0-9a-f]+ /{n=($6==""?"[anonyme]":$6)} /^Private_(Clean|Dirty):/{p[n]+=$2}
-    END{for(k in p) printf "%7d Ko  %s\n", p[k], k}' /proc/$1/smaps | sort -rn | head -12
+    END{for(k in p) printf "%7d Ko  %s\n", p[k], k}' /proc/$1/smaps | sort -rn | sed -n 1,12p
 }
 EXE=$1
 OUT=$2
@@ -37,13 +37,17 @@ import -window root "$OUT/01-accueil.png"
 mem $APP "RAM accueil" | tee -a "$OUT/mesures.txt"
 
 n=2
-for page in files tdtp assignments recent favorites settings; do
+for page in files tdtp assignments recent favorites; do
   "$EXE" --page $page
   sleep 2
   import -window root "$OUT/0$n-$page.png"
   n=$((n + 1))
 done
 mem $APP "RAM après toutes les pages" | tee -a "$OUT/mesures.txt"
+
+"$EXE" --page settings; sleep 2
+import -window root "$OUT/07-parametres.png"
+xdotool key Escape; sleep 1
 
 # Recherche dans le texte puis sélection d'un fichier (détails + aperçu PDF).
 "$EXE" --page files; sleep 1

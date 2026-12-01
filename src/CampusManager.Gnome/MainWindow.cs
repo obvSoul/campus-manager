@@ -208,7 +208,7 @@ public sealed class MainWindow : Adw.ApplicationWindow
     /// <summary>Page demandée de l'extérieur (ligne de commande, notification, menu).</summary>
     public void ShowPage(string page)
     {
-        if (page == "settings") { Placeholder.ShowSettings(this); return; }
+        if (page == "settings") { SettingsDialog.Show(_app, this); return; }
         Navigate(Pages.Any(p => p.Id == page) ? page : "home", null);
         BuildNav();
     }

@@ -34,6 +34,4 @@ public sealed class Placeholder(string page) : IPage
         s.SetDescription("Page en construction.");
         return s;
     }
-
-    public static void ShowSettings(Gtk.Window parent) { }
 }
