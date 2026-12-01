@@ -30,8 +30,8 @@ public sealed class GnomeApp : IDisposable
         var dataDir = LinuxPaths.DataDir(Environment.GetEnvironmentVariable);
         var root = Environment.GetEnvironmentVariable("CAMPUS_ROOT")
                    ?? LinuxPaths.DocumentsDir(Environment.GetEnvironmentVariable, LinuxPaths.XdgDocuments);
-        Services = new AppServices(dataDir, root, new FileTokenStore(dataDir),
-            login: () => Task.FromException<string>(new Exception("Connexion UPEC pas encore disponible")),
+        Services = new AppServices(dataDir, root, new SecretTokenStore(dataDir),
+            login: () => LoginWindow.LoginAsync(AppServices.Eprel, m => Services!.Log($"sso {m}"), _window),
             client: token => new MoodleClient(AppServices.Eprel, token),
             checkToken: async token => { await new MoodleClient(AppServices.Eprel, token).SiteInfoAsync(); return true; });
         Services.Log($"démarrage (GNOME) : données {dataDir}");
@@ -40,6 +40,7 @@ public sealed class GnomeApp : IDisposable
         showPage.OnActivate += (_, e) => ShowWindow(e.Parameter?.GetString(out nuint _) is { Length: > 0 } p ? p : null);
         app.AddAction(showPage);
 
+        app.OnStartup += (_, _) => Ui.LoadCss();
         app.OnActivate += (_, _) =>
         {
             var first = !_activatedOnce;

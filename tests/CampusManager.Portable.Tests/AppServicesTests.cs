@@ -72,4 +72,17 @@ public sealed class AppServicesTests : IDisposable
         Assert.True(st.NeedsLogin);
         Assert.False(st.Running);
     }
+
+    [Fact]
+    public async Task LoginWindowClosed_NeedsLogin_AppStillUsable()
+    {
+        var tokens = new MemTokens();
+        using var s = Make(tokens, () => Task.FromException<string>(new Exception("Connexion annulée")), _ => new FakeMoodle());
+        var st = await s.SyncAsync(false);
+        Assert.True(st.NeedsLogin);
+        Assert.False(st.Running);
+        Assert.Null(tokens.Token);
+        // Nouvel essai possible juste après.
+        Assert.False((await s.SyncAsync(false)).Running);
+    }
 }
