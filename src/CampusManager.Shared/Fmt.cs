@@ -1,6 +1,6 @@
 using CampusManager.Core.Queries;
 
-namespace CampusManager.App.Services;
+namespace CampusManager.Shared;
 
 /// <summary>Formatage commun (dates, tailles, échéances), repris de l'interface Electron (util.ts).</summary>
 public static class Fmt
@@ -65,17 +65,6 @@ public static class Fmt
     };
     const string NeutralColor = "#7d8597";
     public static string CategoryColor(string category) => CategoryColors.GetValueOrDefault(category, NeutralColor);
-
-    static readonly Dictionary<string, (System.Windows.Media.Brush Fg, System.Windows.Media.Brush Bg)> CategoryBrushCache = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Texte coloré + fond très léger de la même couleur (étiquettes).</summary>
-    public static (System.Windows.Media.Brush Fg, System.Windows.Media.Brush Bg) CategoryBrushes(string category)
-    {
-        if (CategoryBrushCache.TryGetValue(category, out var b)) return b;
-        var c = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(CategoryColor(category));
-        var fg = new System.Windows.Media.SolidColorBrush(c); fg.Freeze();
-        var bg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(40, c.R, c.G, c.B)); bg.Freeze();
-        return CategoryBrushCache[category] = (fg, bg);
-    }
 
     public static readonly string[] Categories = ["Cours", "TD", "TP", "Exercices", "Devoirs", "Projets", "Corrections", "Documents complémentaires", "À classer"];
 }

@@ -3,7 +3,7 @@ using CampusManager.Core.Library;
 using CampusManager.Core.Queries;
 using CampusManager.Core.Sync;
 
-namespace CampusManager.App.Services;
+namespace CampusManager.Shared;
 
 /// <summary>
 /// Services de l'appli : base, bibliothèque, synchronisation. Un seul propriétaire de la base (ce processus).

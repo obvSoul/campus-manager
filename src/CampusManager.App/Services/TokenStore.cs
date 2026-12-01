@@ -3,13 +3,6 @@ using System.Text;
 
 namespace CampusManager.App.Services;
 
-public interface ITokenStore
-{
-    string? Load();
-    void Save(string token);
-    void Clear();
-}
-
 /// <summary>Jeton chiffré par Windows (DPAPI) : lisible seulement par ta session Windows.</summary>
 public sealed class TokenStore(string dataDir) : ITokenStore
 {

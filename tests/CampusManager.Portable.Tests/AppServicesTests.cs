@@ -1,4 +1,4 @@
-using CampusManager.App.Services;
+using CampusManager.Shared;
 using CampusManager.Core.Sync;
 
 namespace CampusManager.Tests;
@@ -28,22 +28,6 @@ public sealed class AppServicesTests : IDisposable
 
     AppServices Make(ITokenStore tokens, Func<Task<string>> login, Func<string, IMoodleApi> client, Func<string, Task<bool>>? check = null) =>
         new(_t.Combine("data"), _t.Combine("lib"), tokens, login, client, check ?? (_ => Task.FromResult(true)));
-
-    [Fact]
-    public void TokenRoundTrip_FileIsNotPlainText()
-    {
-        var s = new TokenStore(_t.Path);
-        s.Save("SECRET123");
-        Assert.Equal("SECRET123", new TokenStore(_t.Path).Load());
-        Assert.DoesNotContain("SECRET123", File.ReadAllText(_t.Combine("token.bin")));
-        s.Clear();
-        Assert.Null(s.Load());
-    }
-
-    [Fact]
-    public void AutostartCommandQuotesPathAndAddsHidden() =>
-        Assert.Equal("\"C:\\Program Files\\Campus Manager\\Campus Manager.exe\" --hidden",
-            Autostart.Command(@"C:\Program Files\Campus Manager\Campus Manager.exe"));
 
     [Fact]
     public async Task SyncOffline_SetsOfflineMessage()

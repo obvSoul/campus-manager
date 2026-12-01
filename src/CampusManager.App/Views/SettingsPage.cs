@@ -101,9 +101,9 @@ public sealed class SettingsPage : UserControl, IReloadable
     {
         var a = App.AutoSync;
         var interval = new ComboBox { Width = 240, HorizontalAlignment = HorizontalAlignment.Left };
-        foreach (var (m, label) in AutoSync.Intervals) interval.Items.Add(new ComboBoxItem { Content = label, Tag = m });
+        foreach (var (m, label) in AutoSyncRules.Intervals) interval.Items.Add(new ComboBoxItem { Content = label, Tag = m });
         interval.SelectedItem = interval.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (int)i.Tag == a.Minutes)
-            ?? interval.Items.OfType<ComboBoxItem>().First(i => (int)i.Tag == AutoSync.DefaultMinutes);
+            ?? interval.Items.OfType<ComboBoxItem>().First(i => (int)i.Tag == AutoSyncRules.DefaultMinutes);
         interval.SelectionChanged += (_, _) => { if (interval.SelectedItem is ComboBoxItem i) a.Minutes = (int)i.Tag; };
 
         var n = a.Notify;

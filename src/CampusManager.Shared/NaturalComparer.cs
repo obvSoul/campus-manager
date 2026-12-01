@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace CampusManager.App.Services;
+namespace CampusManager.Shared;
 
 /// <summary>
 /// Tri « naturel », comme l'Explorateur Windows : td1, td2… td9, td10 (et non td1, td10, td2).

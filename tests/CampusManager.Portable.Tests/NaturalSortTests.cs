@@ -1,4 +1,4 @@
-using CampusManager.App.Services;
+using CampusManager.Shared;
 
 namespace CampusManager.Tests;
 
