@@ -12,6 +12,12 @@ mem() {
   awk -v w="$2" '/^Rss:/{r=$2} /^Pss:/{p=$2} /^Private_Clean:/{c=$2} /^Private_Dirty:/{d=$2}
     END{printf "%s : RSS %d Mo, PSS %d Mo, privée %d Mo\n", w, r/1024, p/1024, (c+d)/1024}' /proc/$1/smaps_rollup | tee -a "$OUT/mesures.txt"
 }
+top() {
+  echo "--- $2 : mémoire privée par poste ---" >> "$OUT/mesures.txt"
+  awk '/^[0-9a-f]+-[0-9a-f]+ /{n=($6==""?"[anonyme]":$6)} /^Private_(Clean|Dirty):/{p[n]+=$2}
+    END{for(k in p) printf "%7d Ko  %s
+", p[k], k}' /proc/$1/smaps | sort -rn | sed -n 1,10p >> "$OUT/mesures.txt"
+}
 pid_of() { pgrep -n -f "$1" || true; }
 shot() { sleep "${2:-2}"; grim "$OUT/$1.png"; }
 
@@ -49,8 +55,9 @@ setting() { sqlite3 "$DEMO/data/library.db" "INSERT OR REPLACE INTO settings(key
 sleep 6
 APP=$(pid_of "/opt/campus-manager/campus-manager")
 mem "$APP" "Appli en arrière-plan (--hidden)"
+top "$APP" "arrière-plan"
 QS=$(pid_of "qs -p")
-if [ -n "$QS" ]; then mem "$QS" "Widget Quickshell"; else echo "Widget : Quickshell non lancé" | tee -a "$OUT/mesures.txt"; fi
+if [ -n "$QS" ]; then mem "$QS" "Widget Quickshell"; top "$QS" "widget"; else echo "Widget : Quickshell non lancé" | tee -a "$OUT/mesures.txt"; fi
 shot 01-bureau-widget 1
 
 # ----- Fenêtre -----
@@ -60,6 +67,7 @@ for i in $(seq 1 50); do swaymsg -t get_tree | grep -q '"app_id": "fr.campusmana
 echo "ouverture de la fenêtre (appli déjà en arrière-plan) : $(( ($(date +%s%N) - start) / 1000000 )) ms" | tee -a "$OUT/mesures.txt"
 shot 02-accueil 3
 mem "$APP" "Fenêtre ouverte (accueil)"
+top "$APP" "fenêtre ouverte"
 n=3
 for page in files tdtp assignments recent; do "$EXE" --page $page; shot "0$n-$page"; n=$((n + 1)); done
 for mode in compact grid large; do setting uiMode $mode; "$EXE" --page files; shot "0$n-fichiers-$mode"; n=$((n + 1)); done
@@ -92,6 +100,7 @@ APP=$(pid_of "/opt/campus-manager/campus-manager")
 swaymsg '[app_id="fr.campusmanager.App"] kill' > /dev/null
 sleep 6
 mem "$APP" "Après fermeture de la fenêtre"
+top "$APP" "après fermeture"
 
 # ----- Connexion UPEC simulée (faux EPREL) -----
 pkill -f "/opt/campus-manager/campus-manager"; pkill -f "qs -p" || true; sleep 1
