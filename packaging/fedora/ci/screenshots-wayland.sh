@@ -15,8 +15,7 @@ mem() {
 top() {
   echo "--- $2 : mémoire privée par poste ---" >> "$OUT/mesures.txt"
   awk '/^[0-9a-f]+-[0-9a-f]+ /{n=($6==""?"[anonyme]":$6)} /^Private_(Clean|Dirty):/{p[n]+=$2}
-    END{for(k in p) printf "%7d Ko  %s
-", p[k], k}' /proc/$1/smaps | sort -rn | sed -n 1,10p >> "$OUT/mesures.txt"
+    END{for(k in p) printf "%7d Ko  %s\n", p[k], k}' /proc/$1/smaps | sort -rn | sed -n 1,10p >> "$OUT/mesures.txt"
 }
 pid_of() { pgrep -n -f "$1" || true; }
 shot() { sleep "${2:-2}"; grim "$OUT/$1.png"; }
