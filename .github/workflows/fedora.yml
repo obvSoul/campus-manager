@@ -34,7 +34,7 @@ jobs:
         run: dotnet test tests/CampusManager.Portable.Tests --logger "console;verbosity=normal" 2>&1 | tee test.txt
 
       - name: Paquet RPM
-        run: bash packaging/fedora/build-rpm.sh 0.2.0 2>&1 | tee rpm.txt
+        run: dbus-run-session -- xvfb-run -a bash packaging/fedora/build-rpm.sh 0.2.0 2>&1 | tee rpm.txt
 
       - name: Installation du paquet (dnf)
         run: |

@@ -64,9 +64,14 @@ src/
     Sync/               client API Moodle, SSO, moteur de synchronisation
     Queries/            lectures pour l'interface et le widget
     Search/             recherche dans le texte des fichiers (extraction + index FTS5)
+  CampusManager.Shared/ services communs Windows/Fedora (synchro auto, tri, formats, chemins Linux, trousseau)
   CampusManager.App/    WPF : fenêtres, widget, Win32, jeton, démarrage Windows
-tests/CampusManager.Tests/   xUnit (vrais fichiers sur disque, API Moodle simulée)
-installer/              Inno Setup
+  CampusManager.Gnome/  version Fedora : GTK4 + libadwaita (Gir.Core), WebKitGTK pour la connexion
+tests/CampusManager.Portable.Tests/  xUnit, lancés sous Windows ET sous Fedora (vrais fichiers, API Moodle simulée)
+tests/CampusManager.Tests/           tests propres à Windows (WPF, DPAPI, registre)
+tools/CampusManager.DemoSeed/        base de démonstration (faux cours) pour les captures
+installer/              Inno Setup (Windows)
+packaging/fedora/       paquet RPM, captures automatiques sous Fedora (GitHub Actions)
 ```
 
 Détails : [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -79,13 +84,28 @@ Prérequis : Windows 10/11, SDK .NET 10.
 
 ```powershell
 dotnet run --project src\CampusManager.App    # lance l'application
-dotnet test                                    # 81 tests
+dotnet test                                    # 110 tests
 installer\build.ps1 -Version 0.2.0             # crée l'installateur dans installer\Output
 ```
 
 Options : `--hidden` (widget seul), `--page=assignments|work|settings|course/<id>…`. Variable `CAMPUS_DATA_DIR` : travailler sur une copie des données (le démarrage Windows réel n'est alors pas modifié).
 
 La première synchronisation ouvre la page de connexion de l'université. L'application est conçue pour EPREL (UPEC) ; un autre Moodle qui autorise l'application mobile officielle peut être visé avec la variable d'environnement `EPREL_URL` (non testé).
+
+## Version Fedora (GNOME)
+
+Une version propre à Fedora 42+ : interface GNOME native (GTK4 + libadwaita), même moteur que la version Windows.
+Pas de widget de bureau (GNOME n'en a pas) : les devoirs proches et les nouveaux documents passent par les notifications.
+
+```bash
+sudo dnf install ./campus-manager-0.2.0-1.x86_64.rpm   # installe aussi GTK, libadwaita, WebKitGTK si besoin
+campus-manager                                         # ou « Campus Manager » dans les applications
+sudo dnf remove campus-manager                         # tes cours et tes données restent
+```
+
+Cours dans `~/Documents/Campus Manager`, données dans `~/.local/share/campus-manager`, jeton dans le trousseau GNOME.
+Construire le paquet sous Fedora : `packaging/fedora/build-rpm.sh` (SDK .NET 10). À chaque envoi sur la branche,
+GitHub Actions lance les tests sous Fedora, construit et installe le paquet, puis capture chaque page sur une base de démonstration.
 
 ## Feuille de route
 

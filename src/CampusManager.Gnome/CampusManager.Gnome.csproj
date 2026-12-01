@@ -9,6 +9,8 @@
     <Version>0.2.0</Version>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Appli Linux uniquement ; GirCore1007 : sous-classes C# de fenêtres GTK, encore la méthode documentée en 0.8. -->
+    <NoWarn>$(NoWarn);CA1416;GirCore1007</NoWarn>
     <ImplicitUsings>enable</ImplicitUsings>
     <ServerGarbageCollector>false</ServerGarbageCollector>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
