@@ -62,13 +62,22 @@ public class WidgetSettings
     /// <summary>Effet de flou Windows (acrylique).</summary>
     public bool Blur { get; set; }
     public bool Collapsed { get; set; }
+    /// <summary>Version Linux (widget Quickshell) : coin de l'écran (top-left, top-right, bottom-left, bottom-right).</summary>
+    public string Corner { get; set; } = "top-right";
+    /// <summary>Version Linux : marge au bord de l'écran, en pixels.</summary>
+    public int Margin { get; set; } = 24;
+
+    static readonly string[] Corners = ["top-left", "top-right", "bottom-left", "bottom-right"];
 
     public static WidgetSettings Default => new();
 
     public static WidgetSettings FromJson(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return new();
-        try { var s = JsonSerializer.Deserialize<WidgetSettings>(json, Json) ?? new(); s.Sections ??= new(); s.Opacity = Math.Clamp(s.Opacity, 0, 1); return s; }
+        try { var s = JsonSerializer.Deserialize<WidgetSettings>(json, Json) ?? new(); s.Sections ??= new(); s.Opacity = Math.Clamp(s.Opacity, 0, 1);
+            if (!Corners.Contains(s.Corner)) s.Corner = "top-right";
+            s.Margin = Math.Clamp(s.Margin, 0, 400);
+            return s; }
         catch (JsonException) { return new(); }
     }
     public string ToJson() => JsonSerializer.Serialize(this, Json);
