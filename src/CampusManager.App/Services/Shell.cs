@@ -69,7 +69,10 @@ public static class Shell
                 try
                 {
                     var p = Path.Combine(dir.Trim().Trim('"'), name);
-                    if (File.Exists(p)) return _vsCode = p;
+                    if (!File.Exists(p)) continue;
+                    // code.cmd est dans le sous-dossier « bin » de VS Code : Code.exe est un dossier plus haut.
+                    var exe = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(dir.Trim().Trim('"'))) ?? "", "Code.exe");
+                    return _vsCode = File.Exists(exe) ? exe : p;
                 }
                 catch { /* entrée PATH invalide */ }
         return null;

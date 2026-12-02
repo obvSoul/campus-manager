@@ -22,6 +22,7 @@ public sealed class WorkspacePage : UserControl, IReloadable
     readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(300) };
     FileSystemWatcher? _watcher;
     Workspace? _ws;
+    bool _active; // vrai entre Loaded et Unloaded : seul moment où le suivi du dossier tourne
     string _cur = "";
 
     public long WorkspaceId { get; }
@@ -34,11 +35,12 @@ public sealed class WorkspacePage : UserControl, IReloadable
         _debounce.Tick += (_, _) =>
         {
             _debounce.Stop();
+            if (!_active) return;
             try { if (S.Lib.AdoptUntracked() > 0) S.NotifyChanged(); } catch (Exception e) { S.Log($"mon travail : {e.Message}"); }
             Reload();
         };
-        Unloaded += (_, _) => { StopWatching(); _debounce.Stop(); };
-        Loaded += (_, _) => { if (_ws != null && _watcher == null) StartWatching(); };
+        Unloaded += (_, _) => { _active = false; StopWatching(); _debounce.Stop(); };
+        Loaded += (_, _) => { _active = true; if (_ws != null && _watcher == null) StartWatching(); };
         Reload();
     }
 
@@ -46,10 +48,10 @@ public sealed class WorkspacePage : UserControl, IReloadable
     {
         if (WorkspaceId == 0) { _ws = null; StopWatching(); RenderList(); return; }
         try { _ws = S.Work.Get(WorkspaceId); }
-        catch { _ws = null; StopWatching(); _w.Vm.Go("mywork"); return; }
+        catch { _ws = null; StopWatching(); Go("mywork"); RenderList(); return; }
         var rootDir = S.Work.Dir(_ws);
         if (_cur.Length == 0 || !Inside(_cur) || !Directory.Exists(_cur)) _cur = rootDir;
-        if (_watcher == null || !string.Equals(_watcher.Path, rootDir, PathCmp)) StartWatching();
+        if (_active && (_watcher == null || !string.Equals(_watcher.Path, rootDir, PathCmp))) StartWatching();
         RenderOpen();
     }
 
@@ -76,7 +78,7 @@ public sealed class WorkspacePage : UserControl, IReloadable
     void StopWatching() { _watcher?.Dispose(); _watcher = null; }
 
     // Évènements sur un thread de fond : on revient sur le thread de l'interface et on regroupe les rafales.
-    void Poke() => Dispatcher.BeginInvoke(() => { _debounce.Stop(); _debounce.Start(); });
+    void Poke() => Dispatcher.BeginInvoke(() => { if (!_active) return; _debounce.Stop(); _debounce.Start(); });
 
     bool Inside(string path)
     {
@@ -89,7 +91,7 @@ public sealed class WorkspacePage : UserControl, IReloadable
     // ---------- Aides ----------
 
     void Toast(string msg) => _w.ShowToast(msg);
-    void Guard(Action a) { try { a(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Toast(e.Message); } }
+    void Guard(Action a) { try { a(); } catch (Exception e) { Toast(e.Message); } }
     void Go(string target) => Dispatcher.BeginInvoke(() => _w.Vm.Go(target));
     void CopyPath(string path) { try { Clipboard.SetText(path); Toast("Chemin copié"); } catch (Exception e) { Toast(e.Message); } }
     void Open(string path) { if (Shell.Open(path) is { } err) Toast($"Impossible d'ouvrir : {err}"); }
@@ -149,7 +151,8 @@ public sealed class WorkspacePage : UserControl, IReloadable
         bar.Children.Add(hint);
         _root.Children.Add(bar);
 
-        var items = S.Work.List();
+        List<WorkspaceItem> items;
+        try { items = S.Work.List(); } catch (Exception e) { _root.Children.Add(W.Text($"Liste indisponible : {e.Message}", "TMuted")); return; }
         if (items.Count == 0) { _root.Children.Add(W.Text("Aucun espace pour l'instant : crée-en un avec « Nouvel espace ».", "TMuted")); return; }
         foreach (var g in items.GroupBy(i => (i.W.CourseId, i.Course, i.Semester)).OrderByDescending(g => g.Max(i => i.W.CreatedAt)))
         {
@@ -210,7 +213,8 @@ public sealed class WorkspacePage : UserControl, IReloadable
         _root.Children.Clear();
         var ws = _ws!;
         var rootDir = S.Work.Dir(ws);
-        var item = S.Work.List().FirstOrDefault(i => i.W.Id == ws.Id);
+        WorkspaceItem? item = null;
+        try { item = S.Work.List().FirstOrDefault(i => i.W.Id == ws.Id); } catch (Exception e) { S.Log($"mon travail : {e.Message}"); }
 
         _root.Children.Add(W.Text(ws.Name, size: 20, weight: FontWeights.SemiBold));
         var meta = W.Text(item == null ? "" : $"{item.Course} · {item.Semester}", "TMuted");
@@ -309,7 +313,6 @@ public sealed class WorkspacePage : UserControl, IReloadable
             var path = S.Work.NewFile(_cur, name, ext);
             S.NotifyChanged();
             Reload();
-            if (Shell.VsCodePath() != null) Code(path);
         });
     }
 
@@ -325,8 +328,7 @@ public sealed class WorkspacePage : UserControl, IReloadable
         if (PromptDialog.Ask(Window.GetWindow(this), "Renommer", "Nouveau nom", Path.GetFileName(path)) is not { } name) return;
         Guard(() =>
         {
-            var dest = S.Work.Rename(path, name);
-            if (Directory.Exists(dest) && _cur.StartsWith(path, PathCmp)) _cur = dest + _cur[path.Length..];
+            S.Work.Rename(path, name);
             S.NotifyChanged();
             Reload();
         });
