@@ -309,7 +309,7 @@ public sealed class WorkspacePage : UserControl, IReloadable
             var path = S.Work.NewFile(_cur, name, ext);
             S.NotifyChanged();
             Reload();
-            Code(path);
+            if (Shell.VsCodePath() != null) Code(path);
         });
     }
 
