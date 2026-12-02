@@ -74,6 +74,8 @@ public static class Schema
         CREATE VIRTUAL TABLE IF NOT EXISTS content_fts USING fts5(text, tokenize='trigram remove_diacritics 1');
         CREATE TABLE IF NOT EXISTS content_index(file_id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL, chars INTEGER NOT NULL, indexed_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS remote_aliases(remote_key TEXT PRIMARY KEY, file_id INTEGER NOT NULL, remote_modified INTEGER, remote_size INTEGER);
+        -- Espaces « Mon travail » : un dossier par TD/TP/SAÉ, rel_dir relatif à la racine de la bibliothèque.
+        CREATE TABLE IF NOT EXISTS workspaces(id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL, name TEXT NOT NULL, rel_dir TEXT NOT NULL, subject_file_id INTEGER, created_at INTEGER NOT NULL);
         """;
 
     public static void Apply(Db db)
