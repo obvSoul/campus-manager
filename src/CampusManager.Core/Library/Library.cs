@@ -343,7 +343,11 @@ public class Library
     /// </summary>
     public int AdoptUntracked()
     {
-        var known = _db.All<string>("SELECT local_path FROM files").ToHashSet(PathComparer);
+        var rows = _db.All<(long Id, string Path, long Deleted)>("SELECT id, local_path, user_deleted FROM files");
+        var known = rows.Where(r => r.Deleted == 0).Select(r => r.Path).ToHashSet(PathComparer);
+        // Fichiers mis à la corbeille puis recréés au même endroit : la ligne supprimée est remise en service.
+        var deleted = new Dictionary<string, long>(PathComparer);
+        foreach (var r in rows.Where(r => r.Deleted != 0)) deleted.TryAdd(r.Path, r.Id);
         var courseByDir = new Dictionary<string, long>(PathComparer);
         foreach (var (id, sem, folder) in _db.All<(long, string, string)>("SELECT id, semester, folder FROM courses"))
             courseByDir.TryAdd(Path.Combine(Names.Sanitize(sem), Names.Sanitize(folder)), id);
@@ -358,6 +362,13 @@ public class Library
             if (!courseByDir.TryGetValue(Path.Combine(parts[0], parts[1]), out var courseId)) continue;
             try
             {
+                if (deleted.TryGetValue(rel, out var oldId))
+                {
+                    _db.Execute("UPDATE files SET user_deleted=0, missing=0, size=@size, sha256=@hash, added_at=@now WHERE id=@id",
+                        new { size = new FileInfo(p).Length, hash = Sha256File(p), now = Now(), id = oldId });
+                    added++;
+                    continue;
+                }
                 _db.Insert("INSERT INTO files(course_id,category,local_path,original_name,size,sha256,added_at) VALUES(@courseId,@category,@rel,@name,@size,@hash,@now)",
                     new { courseId, category = parts[2], rel, name, size = new FileInfo(p).Length, hash = Sha256File(p), now = Now() });
                 added++;

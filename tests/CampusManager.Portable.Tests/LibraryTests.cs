@@ -200,6 +200,20 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task AdoptUntracked_RevivesFileRecreatedAfterDelete()
+    {
+        var a = await _lib.ImportFileAsync(Req());
+        _lib.MarkDeleted(a.FileId);
+        File.WriteAllText(_lib.Abs(a.Path), "refait à la main");
+        Assert.Equal(1, _lib.AdoptUntracked());
+        var rows = _db.All<FileRow>("SELECT * FROM files WHERE local_path=@p", new { p = a.Path });
+        var f = Assert.Single(rows);
+        Assert.False(f.UserDeleted);
+        Assert.Equal(B("refait à la main").Length, f.Size);
+        Assert.Equal(Library.Sha256Hex(B("refait à la main")), f.Sha256);
+    }
+
+    [Fact]
     public async Task Reconcile_ReportsReallyMissingFile_WithoutDeleting()
     {
         var a = await _lib.ImportFileAsync(Req());

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CampusManager.Core.Library;
+using CampusManager.Core.Workspaces;
 
 namespace CampusManager.Core.Queries;
 
@@ -34,6 +35,8 @@ public static class Queries
         var where = new List<string> { "f.user_deleted = 0" };
         var args = new Dapper.DynamicParameters();
         if (q.CourseId != null) { where.Add("f.course_id = @courseId"); args.Add("courseId", q.CourseId); }
+        // « Mon travail » n'apparaît ni dans les listes ni dans l'arbre : seulement par la recherche ou en le demandant.
+        if (string.IsNullOrWhiteSpace(q.Search) && q.Category != WorkCategory.Name) { where.Add("f.category <> @workCat"); args.Add("workCat", WorkCategory.Name); }
         if (!string.IsNullOrEmpty(q.Category)) { where.Add("f.category = @category"); args.Add("category", q.Category); }
         if (q.Categories is { Count: > 0 }) { where.Add("f.category IN @cats"); args.Add("cats", q.Categories); }
         if (q.Favorites) where.Add("f.favorite = 1");
@@ -58,7 +61,7 @@ public static class Queries
     public static List<SemesterNode> Tree(Db.Db db)
     {
         var courses = db.All<(long Id, string Name, string Folder, string Semester)>("SELECT id, name, folder, semester FROM courses ORDER BY semester, folder");
-        var cats = db.All<(long CourseId, string Category, long N)>("SELECT course_id, category, COUNT(*) n FROM files WHERE user_deleted = 0 GROUP BY course_id, category");
+        var cats = db.All<(long CourseId, string Category, long N)>("SELECT course_id, category, COUNT(*) n FROM files WHERE user_deleted = 0 AND category <> @workCat GROUP BY course_id, category", new { workCat = WorkCategory.Name });
         var sems = new List<SemesterNode>();
         foreach (var c in courses)
         {
@@ -170,7 +173,7 @@ public static class Queries
     {
         var f = lib.GetFile(id);
         var abs = lib.Abs(f.LocalPath);
-        var item = ListFiles(db, new() { Limit = 1_000_000 }).FirstOrDefault(x => x.Id == id)
+        var item = ListFiles(db, new() { Category = f.Category, Limit = 1_000_000 }).FirstOrDefault(x => x.Id == id)
             ?? throw new InvalidOperationException("Fichier introuvable");
         var r = db.One<(string? Name, string? Section, string? Description)?>(
             "SELECT r.name, r.section, r.description FROM files f LEFT JOIN resources r ON r.id=f.resource_id WHERE f.id=@id", new { id });
