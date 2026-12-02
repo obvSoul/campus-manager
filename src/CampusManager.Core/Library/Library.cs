@@ -333,4 +333,37 @@ public class Library
             if (f.Missing && File.Exists(Abs(f.LocalPath))) _db.Execute("UPDATE files SET missing=0 WHERE id=@id", new { id = f.Id });
         return (relinked, missing);
     }
+
+    static readonly HashSet<string> SystemFiles = new(["desktop.ini", "thumbs.db", ".ds_store"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Fichiers posés à la main (Explorateur) dans &lt;Semestre&gt;/&lt;Matière&gt;/&lt;Catégorie&gt;/… : ajoutés à la base,
+    /// rangés d'après leur dossier. À appeler après <see cref="Reconcile"/>, pour qu'un fichier simplement déplacé
+    /// soit retrouvé plutôt qu'ajouté une 2ᵉ fois. Les fichiers hors d'une matière connue sont ignorés.
+    /// </summary>
+    public int AdoptUntracked()
+    {
+        var known = _db.All<string>("SELECT local_path FROM files").ToHashSet(PathComparer);
+        var courseByDir = new Dictionary<string, long>(PathComparer);
+        foreach (var (id, sem, folder) in _db.All<(long, string, string)>("SELECT id, semester, folder FROM courses"))
+            courseByDir.TryAdd(Path.Combine(Names.Sanitize(sem), Names.Sanitize(folder)), id);
+        int added = 0;
+        foreach (var p in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories))
+        {
+            var rel = Rel(p);
+            var parts = rel.Split(Path.DirectorySeparatorChar);
+            var name = parts[^1];
+            if (parts.Length < 4 || known.Contains(rel)) continue; // <Semestre>/<Matière>/<Catégorie>/<fichier> au minimum
+            if (name.EndsWith(".part", StringComparison.OrdinalIgnoreCase) || name.StartsWith("~$") || SystemFiles.Contains(name)) continue;
+            if (!courseByDir.TryGetValue(Path.Combine(parts[0], parts[1]), out var courseId)) continue;
+            try
+            {
+                _db.Insert("INSERT INTO files(course_id,category,local_path,original_name,size,sha256,added_at) VALUES(@courseId,@category,@rel,@name,@size,@hash,@now)",
+                    new { courseId, category = parts[2], rel, name, size = new FileInfo(p).Length, hash = Sha256File(p), now = Now() });
+                added++;
+            }
+            catch (IOException) { /* fichier ouvert ailleurs : il sera repris au prochain passage */ }
+        }
+        return added;
+    }
 }

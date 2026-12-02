@@ -45,8 +45,24 @@ public sealed class AppServices : IDisposable
         var last = Db.One<long?>("SELECT finished_at FROM sync_log WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1");
         State = new(false, "", last, false);
         // Au démarrage : retrouver les fichiers déplacés dans l'Explorateur pendant que l'appli était fermée.
-        try { var (rel, miss) = Lib.Reconcile(); if (rel + miss > 0) Log($"reconcile : {rel} retrouvés, {miss} absents"); }
-        catch (Exception e) { Log($"reconcile : {e.Message}"); }
+        RescanDisk();
+    }
+
+    /// <summary>
+    /// Rapproche la base du disque : fichiers déplacés ou disparus (Reconcile), puis fichiers posés à la main
+    /// dans les dossiers des matières (AdoptUntracked). Retourne vrai si quelque chose a changé.
+    /// </summary>
+    public bool RescanDisk()
+    {
+        try
+        {
+            var (rel, miss) = Lib.Reconcile();
+            if (rel + miss > 0) Log($"reconcile : {rel} retrouvés, {miss} absents");
+            var adopted = Lib.AdoptUntracked();
+            if (adopted > 0) Log($"reconcile : {adopted} fichier(s) ajouté(s) à la main repris");
+            return rel + miss + adopted > 0;
+        }
+        catch (Exception e) { Log($"reconcile : {e.Message}"); return false; }
     }
 
     /// <summary>Journal technique local (jamais de jeton).</summary>
@@ -90,6 +106,8 @@ public sealed class AppServices : IDisposable
     public async Task<SyncState> SyncAsync(bool relogin, bool interactive = true)
     {
         if (State.Running) return State;
+        // Même hors ligne, chaque synchro reprend les fichiers ajoutés ou déplacés à la main depuis le démarrage.
+        if (await Task.Run(RescanDisk)) NotifyChanged();
         Set(State with { Running = true, Message = "Connexion à EPREL…", NeedsLogin = false });
         try
         {

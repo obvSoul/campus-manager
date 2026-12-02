@@ -167,6 +167,39 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task AdoptUntracked_PicksUpFilesAddedInExplorer()
+    {
+        await _lib.ImportFileAsync(Req());
+        var dir = Path.Combine(_lib.Root, "Semestre 1", "Programmation C", "TD");
+        File.WriteAllText(Path.Combine(dir, "td1_corrige.pdf"), "corrigé");
+        Directory.CreateDirectory(Path.Combine(dir, "Série 2"));
+        File.WriteAllText(Path.Combine(dir, "Série 2", "notes.txt"), "n");
+        File.WriteAllText(Path.Combine(dir, "x.pdf.part"), "en cours");          // téléchargement inachevé
+        File.WriteAllText(Path.Combine(dir, "desktop.ini"), "[.ShellClassInfo]"); // fichier système
+        Directory.CreateDirectory(Path.Combine(_lib.Root, "Archives"));
+        File.WriteAllText(Path.Combine(_lib.Root, "Archives", "vieux.pdf"), "?"); // hors de toute matière
+
+        Assert.Equal(2, _lib.AdoptUntracked());
+        var f = _db.One<FileRow>("SELECT * FROM files WHERE original_name='td1_corrige.pdf'")!;
+        Assert.Equal(_course, f.CourseId);
+        Assert.Equal("TD", f.Category);
+        Assert.Equal(Library.Sha256Hex(B("corrigé")), f.Sha256);
+        Assert.Equal(0, _lib.AdoptUntracked()); // déjà connus
+    }
+
+    [Fact]
+    public async Task AdoptUntracked_DoesNotDuplicateFileMovedInExplorer()
+    {
+        var a = await _lib.ImportFileAsync(Req());
+        var to = Path.Combine(_lib.Root, "Semestre 1", "Programmation C", "TP", "td1.pdf");
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        File.Move(_lib.Abs(a.Path), to);
+        _lib.Reconcile();          // retrouve le fichier déplacé…
+        Assert.Equal(0, _lib.AdoptUntracked()); // …qui n'est donc pas ajouté une 2ᵉ fois
+        Assert.Equal(1L, _db.Scalar<long>("SELECT COUNT(*) FROM files"));
+    }
+
+    [Fact]
     public async Task Reconcile_ReportsReallyMissingFile_WithoutDeleting()
     {
         var a = await _lib.ImportFileAsync(Req());

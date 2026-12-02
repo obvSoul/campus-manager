@@ -162,8 +162,13 @@ public partial class MainWindow : Window
                 rp.Children.Add(fi);
                 rp.Children.Add(new TextBlock { Text = c.Folder, TextTrimming = TextTrimming.CharacterEllipsis });
                 row.Content = rp;
-                row.Click += (_, _) => { _open.Add(ck); Vm.Go(new View("course", c.Id)); };
-                row.MouseDoubleClick += (_, e) => { Toggle(ck); e.Handled = true; };
+                // 1er clic : ouvre la matière et l'affiche. Clic sur la matière déjà affichée et ouverte : la referme.
+                row.Click += (_, _) =>
+                {
+                    if (active && IsOpen(ck)) { _open.Remove(ck); BuildTree(); return; } // la page affichée ne change pas
+                    _open.Add(ck);
+                    Vm.Go(new View("course", c.Id));
+                };
                 MakeDropTarget(row, c.Id, null);
                 TreePanel.Children.Add(row);
                 if (!IsOpen(ck)) continue;
@@ -300,8 +305,9 @@ public partial class MainWindow : Window
         foreach (var b in Nav.Children.OfType<Button>()) Ui.SetActive(b, (string)b.Tag == v.Kind);
         Ui.SetActive(SettingsNav, v.Kind == "settings");
         if (v.Kind != "search" && Search.Text.Length > 0) { _suppressSearch = true; Search.Text = ""; _suppressSearch = false; }
-        // La matière ouverte est dépliée dans l'arborescence.
-        var expanded = v.Kind == "course" && _open.Add($"c:{v.CourseId}");
+        // La matière où l'on arrive est dépliée dans l'arborescence (pas lors d'un simple rafraîchissement,
+        // sinon une matière repliée par l'utilisateur se rouvrirait à chaque synchro).
+        var expanded = !keepPage && v.Kind == "course" && _open.Add($"c:{v.CourseId}");
         if (!keepPage || expanded) BuildTree();
 
         if (v.FileQuery is { } q) Vm.Files = Queries.ListFiles(S.Db, q);

@@ -26,6 +26,13 @@ public static class Classifier
         ("Cours", new(@"\b(cours|cm|support|diapo(?:rama)?s?|slides?|chapitre|polycopi[ée]|pr[ée]sentation|le[cç]on)\b", O)),
     ];
 
+    /// <summary>Documents pratiques (organisation, planning, notice, installation…) : utilisés seulement sans autre indice.</summary>
+    static readonly Regex Practical = new(
+        @"\b(organisation|planification|planning|calendrier|emploi\s+du\s+temps|programme|documentation|guide|notice|mode\s+d.emploi|installation|setup|rentr[ée]e|modalit[ée]s?)\b", O);
+    const string Complementary = "Documents complémentaires";
+
+    static string? Clean(string? s) => s?.Replace('_', ' ').Replace('.', ' ').Replace('-', ' ');
+
     public static Classification Classify(ClassifyInput input)
     {
         var score = new Dictionary<string, double>();
@@ -50,11 +57,16 @@ public static class Classifier
 
         // « Correction du TD3 » est une correction, pas un TD.
         if (score.ContainsKey("Corrections")) score["Corrections"] += 4;
+        // « Exercices du TD 10 » : des exercices de TD (ou de TP) restent un TD (ou un TP).
+        if (score.ContainsKey("Exercices") && (score.ContainsKey("TD") || score.ContainsKey("TP"))) order.Remove("Exercices");
 
         // Tri stable décroissant (comme Array.sort en JavaScript).
         var ranked = order.Select(c => (Cat: c, Score: score[c])).OrderByDescending(x => x.Score).ToList();
         if (ranked.Count == 0)
         {
+            // Document pratique (« Organisation et planification », « Notice », « LarpSetup.exe »…).
+            if (new[] { input.Title, input.Filename, input.Section }.Any(t => Clean(t) is { } c && Practical.IsMatch(c)))
+                return new(Complementary, 0.5, ["document pratique"]);
             // Aucun indice dans la ressource : le nom du cours (« SAE1.04 … » → Projets) tranche, avec une confiance moyenne.
             var course = input.Course?.Replace('_', ' ');
             if (!string.IsNullOrEmpty(course) && Rules.FirstOrDefault(r => r.Re.IsMatch(course)) is { Cat: { } cc })

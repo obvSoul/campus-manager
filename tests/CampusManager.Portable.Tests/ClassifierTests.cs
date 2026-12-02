@@ -46,4 +46,29 @@ public class ClassifierTests
 
     [Fact] public void Sae_WithNumber_IsProjet() =>
         Assert.Equal("Projets", Cat(new(Title: "Sujet SAE2.01")));
+
+    // EPREL R1.01 : « R101_Python_TD10_exercices_sonorise.pptx » — des exercices de TD restent un TD.
+    [Fact] public void TdExercises_AreTd() =>
+        Assert.Equal("TD", Cat(new(Filename: "R101_Python_TD10_exercices_sonorise.pptx")));
+
+    [Fact] public void TpExercises_AreTp() =>
+        Assert.Equal("TP", Cat(new(Title: "Exercices du TP 2")));
+
+    [Fact] public void ExercisesAlone_StayExercices() =>
+        Assert.Equal("Exercices", Cat(new(Title: "Exercices d'entraînement")));
+
+    // Documents pratiques (organisation, planning, notice, installation…) : documents complémentaires.
+    [Theory]
+    [InlineData("Organisation et planification", "info-r106_planification_2026-2027.pdf")]
+    [InlineData("Planning distribution PC", "20261007_remisePC.pdf")]
+    [InlineData("Documentation", "lavoie_guide-d-utilisation-de-larp.pdf")]
+    [InlineData("Fichier d'installation - Windows", "LarpSetup.exe")]
+    public void PracticalDocuments_AreComplementary(string title, string file) =>
+        Assert.Equal("Documents complémentaires", Cat(new(Modname: "resource", Title: title, Filename: file)));
+
+    [Fact] public void PracticalWord_DoesNotOverrideRealHint() =>
+        Assert.Equal("TD", Cat(new(Title: "Fiche de TD 4", Filename: "fiche_td4.pdf")));
+
+    [Fact] public void PracticalDocument_WinsOverCourseName() =>
+        Assert.Equal("Documents complémentaires", Cat(new(Title: "Guide d'utilisation", Course: "SAE1.04")));
 }
