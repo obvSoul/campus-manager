@@ -39,6 +39,14 @@ public static partial class Names
         return candidate;
     }
 
+    /// <summary>Dossier libre dans <paramref name="dir"/> : « SAE1.04 », puis « SAE1.04 (2) » (le suffixe va à la fin, pas avant le « . »).</summary>
+    public static string UniqueDirPath(string dir, string name, Func<string, bool>? taken = null)
+    {
+        var candidate = Path.Combine(dir, name);
+        for (var i = 2; Path.Exists(candidate) || taken?.Invoke(candidate) == true; i++) candidate = Path.Combine(dir, $"{name} ({i})");
+        return candidate;
+    }
+
     /// <summary>Extension comme Node (`extname`) : « .pdf », vide pour « .bashrc » ou « fin. ».</summary>
     public static string Extension(string name)
     {

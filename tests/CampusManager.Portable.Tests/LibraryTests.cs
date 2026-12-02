@@ -245,4 +245,81 @@ public sealed class LibraryTests : IDisposable
         if (shortPath.Length > 0 && shortPath != abs) // noms 8.3 actifs sur ce volume
             Assert.Equal(r.FileId, _lib.FindByAbsPath(shortPath)?.Id);
     }
+
+    [Fact]
+    public void ConcurrentScans_DoNotDuplicateRows()
+    {
+        var dir = _lib.CourseDir(_course, "TD");
+        for (var i = 0; i < 300; i++) File.WriteAllText(Path.Combine(dir, $"f{i}.txt"), $"contenu {i}");
+        Parallel.For(0, 4, i => { if (i % 2 == 0) _lib.AdoptUntracked(); else _lib.Rescan(); });
+        Assert.Equal(300L, _db.Scalar<long>("SELECT COUNT(*) FROM files"));
+        Assert.Equal(300L, _db.Scalar<long>("SELECT COUNT(DISTINCT local_path) FROM files"));
+    }
+
+    [Fact]
+    public async Task Reconcile_IgnoresTrashedRows()
+    {
+        var a = await _lib.ImportFileAsync(Req("same content"));
+        _lib.MarkDeleted(a.FileId);
+        File.Delete(_lib.Abs(a.Path)); // parti à la corbeille
+        var tp = _lib.CourseDir(_course, "TP");
+        File.WriteAllText(Path.Combine(tp, "copie.pdf"), "same content");
+        Assert.Equal((0, 0), _lib.Reconcile());
+        var f = _lib.GetFile(a.FileId);
+        Assert.Equal(a.Path, f.LocalPath);   // la ligne supprimée n'a pas été « ressuscitée » ailleurs
+        Assert.True(f.UserDeleted);
+        Assert.Equal(1, _lib.AdoptUntracked()); // la copie devient un fichier à part
+    }
+
+    [Fact]
+    public void Reconcile_NeverRelinksEmptyFiles()
+    {
+        var dir = _lib.CourseDir(_course, "Mon travail", "TD09");
+        File.WriteAllText(Path.Combine(dir, "exo1.py"), "");
+        _lib.AdoptUntracked();
+        File.Delete(Path.Combine(dir, "exo1.py"));
+        File.WriteAllText(Path.Combine(dir, "exo2.py"), ""); // autre fichier vide, sans rapport
+        Assert.Equal((0, 1), _lib.Reconcile());
+        Assert.Equal(1, _lib.AdoptUntracked());
+        Assert.Equal(2L, _db.Scalar<long>("SELECT COUNT(*) FROM files"));
+    }
+
+    [Fact]
+    public void Reconcile_WorkFiles_RelinkOnlyWithinSameCourse()
+    {
+        var other = _db.Insert("INSERT INTO courses(remote_id,name,semester,folder) VALUES(2,'Python','Semestre 1','Python')");
+        var dir = _lib.CourseDir(_course, "Mon travail", "TD09");
+        File.WriteAllText(Path.Combine(dir, "main.py"), "print('bonjour')");
+        _lib.AdoptUntracked();
+        var id = _db.Scalar<long>("SELECT id FROM files");
+        // Même modèle dans une autre matière : jamais relié à la ligne de cette matière.
+        File.Move(Path.Combine(dir, "main.py"), Path.Combine(_lib.CourseDir(other, "Mon travail", "TP1"), "main.py"));
+        Assert.Equal((0, 1), _lib.Reconcile());
+        Assert.Equal(_course, _lib.GetFile(id).CourseId);
+        // Déplacé dans un autre espace de la même matière : retrouvé.
+        File.Move(Path.Combine(_lib.CourseDir(other, "Mon travail", "TP1"), "main.py"), Path.Combine(_lib.CourseDir(_course, "Mon travail", "TD10"), "main.py"));
+        Assert.Equal((1, 0), _lib.Reconcile());
+        Assert.Equal(Path.Combine("Semestre 1", "Programmation C", "Mon travail", "TD10", "main.py"), _lib.GetFile(id).LocalPath);
+    }
+
+    [Fact]
+    public void Rescan_RefreshesSizeAndHashOfEditedFile()
+    {
+        var dir = _lib.CourseDir(_course, "Mon travail", "TD09");
+        var p = Path.Combine(dir, "main.py");
+        File.WriteAllText(p, "");
+        _lib.AdoptUntracked();
+        File.WriteAllText(p, "print('mon code')");
+        var r = _lib.Rescan();
+        Assert.Equal(1, r.Refreshed);
+        var f = _db.One<FileRow>("SELECT * FROM files")!;
+        Assert.Equal(B("print('mon code')").Length, f.Size);
+        Assert.Equal(Library.Sha256Hex(B("print('mon code')")), f.Sha256);
+        Assert.Equal(0, _lib.Rescan().Refreshed); // rien n'a changé depuis
+        // Même taille, autre contenu : la date de modification suffit à le voir.
+        File.WriteAllText(p, "print('MON CODE')");
+        File.SetLastWriteTimeUtc(p, DateTime.UtcNow.AddMinutes(1));
+        Assert.Equal(1, _lib.Rescan().Refreshed);
+        Assert.Equal(Library.Sha256Hex(B("print('MON CODE')")), _db.Scalar<string>("SELECT sha256 FROM files"));
+    }
 }

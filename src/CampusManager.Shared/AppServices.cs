@@ -52,18 +52,21 @@ public sealed class AppServices : IDisposable
     }
 
     /// <summary>
-    /// Rapproche la base du disque : fichiers déplacés ou disparus (Reconcile), puis fichiers posés à la main
-    /// dans les dossiers des matières (AdoptUntracked). Retourne vrai si quelque chose a changé.
+    /// Rapproche la base du disque : fichiers déplacés ou disparus (Reconcile), fichiers posés à la main
+    /// dans les dossiers des matières (AdoptUntracked), fichiers modifiés (taille, empreinte), dossiers d'espace
+    /// sans ligne. Un seul passage à la fois (verrou de la bibliothèque). Retourne vrai si quelque chose a changé.
+    /// À appeler hors du thread de l'interface : tout le disque est parcouru.
     /// </summary>
     public bool RescanDisk()
     {
         try
         {
-            var (rel, miss) = Lib.Reconcile();
+            var (rel, miss, adopted, refreshed) = Lib.Rescan();
             if (rel + miss > 0) Log($"reconcile : {rel} retrouvés, {miss} absents");
-            var adopted = Lib.AdoptUntracked();
             if (adopted > 0) Log($"reconcile : {adopted} fichier(s) ajouté(s) à la main repris");
-            return rel + miss + adopted > 0;
+            var spaces = Work.AdoptFolders();
+            if (spaces > 0) Log($"reconcile : {spaces} espace(s) « Mon travail » repris");
+            return rel + miss + adopted + refreshed + spaces > 0;
         }
         catch (Exception e) { Log($"reconcile : {e.Message}"); return false; }
     }

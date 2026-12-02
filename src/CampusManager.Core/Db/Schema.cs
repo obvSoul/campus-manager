@@ -86,6 +86,8 @@ public static class Schema
         AddColumns(db, "courses", ("layout_manual", "INTEGER NOT NULL DEFAULT 0"), ("startdate", "INTEGER"));
         // Fichier mis à la corbeille par l'utilisateur : la sync ne doit pas le retélécharger.
         AddColumns(db, "files", ("user_deleted", "INTEGER NOT NULL DEFAULT 0"));
+        // Date de modification (ticks UTC) vue au dernier passage : un fichier modifié est réindexé sans tout relire.
+        AddColumns(db, "files", ("mtime", "INTEGER"));
         AddColumns(db, "assignments", ("cmid", "INTEGER"), ("base_due_at", "INTEGER"),
             ("submitted", "INTEGER NOT NULL DEFAULT 0"), ("status_source", "TEXT NOT NULL DEFAULT 'auto'"));
     }
