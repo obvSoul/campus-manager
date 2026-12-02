@@ -38,4 +38,12 @@ public sealed class QueriesWorkTests : IDisposable
         Assert.Contains("exo3.py", Queries.ListFiles(_db, new() { Category = WorkCategory.Name }).Select(f => f.Name));
         Assert.DoesNotContain("exo3.py", Queries.Dashboard(_db, 0).RecentFiles.Select(f => f.Name));
     }
+
+    [Fact]
+    public async Task Dashboard_FileCount_ExcludesWorkCategory()
+    {
+        await Add("TD", "td1.pdf");
+        await Add(WorkCategory.Name, "exo3.py");
+        Assert.Equal(1L, Queries.Dashboard(_db, 0).Counts.Files);
+    }
 }

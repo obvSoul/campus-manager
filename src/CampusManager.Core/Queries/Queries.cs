@@ -162,7 +162,8 @@ public static class Queries
             // Les retards d'abord (à traiter), puis les prochaines échéances.
             open.Where(a => a.Late).Take(3).Concat(open.Where(a => !a.Late).Take(6)).ToList(),
             ListFiles(db, new() { Recent = true, Limit = 8 }),
-            new(N("SELECT COUNT(*) FROM files WHERE user_deleted=0"), N("SELECT COUNT(*) FROM courses"),
+            // « Mon travail » n'est pas compté parmi les fichiers de cours (comme dans les listes).
+            new(db.Scalar<long>("SELECT COUNT(*) FROM files WHERE user_deleted=0 AND category <> @workCat", new { workCat = WorkCategory.Name }), N("SELECT COUNT(*) FROM courses"),
                 N("SELECT COUNT(*) FROM files WHERE user_deleted=0 AND category='TD'"), N("SELECT COUNT(*) FROM files WHERE user_deleted=0 AND category='TP'"),
                 open.Count, all.Count - open.Count, open.Count(a => a.Late),
                 N("SELECT COUNT(*) FROM files WHERE user_deleted=0 AND category='À classer'")),
