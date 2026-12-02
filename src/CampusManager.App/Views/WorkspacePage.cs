@@ -32,13 +32,7 @@ public sealed class WorkspacePage : UserControl, IReloadable
         _w = w;
         WorkspaceId = workspaceId;
         Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _root };
-        _debounce.Tick += (_, _) =>
-        {
-            _debounce.Stop();
-            if (!_active) return;
-            try { if (S.Lib.AdoptUntracked() > 0) S.NotifyChanged(); } catch (Exception e) { S.Log($"mon travail : {e.Message}"); }
-            Reload();
-        };
+        _debounce.Tick += (_, _) => { _debounce.Stop(); if (_active) Rescan(); };
         Unloaded += (_, _) => { _active = false; StopWatching(); _debounce.Stop(); };
         Loaded += (_, _) => { _active = true; if (_ws != null && _watcher == null) StartWatching(); };
         Reload();
@@ -47,15 +41,41 @@ public sealed class WorkspacePage : UserControl, IReloadable
     public void Reload()
     {
         if (WorkspaceId == 0) { _ws = null; StopWatching(); RenderList(); return; }
-        try { _ws = S.Work.Get(WorkspaceId); }
-        catch { _ws = null; StopWatching(); Go("mywork"); RenderList(); return; }
-        var rootDir = S.Work.Dir(_ws);
-        if (_cur.Length == 0 || !Inside(_cur) || !Directory.Exists(_cur)) _cur = rootDir;
+        string rootDir;
+        try
+        {
+            _ws = S.Work.Get(WorkspaceId);
+            rootDir = S.Work.Dir(_ws);
+            if (_cur.Length == 0 || !Inside(_cur) || !Directory.Exists(_cur)) _cur = rootDir;
+        }
+        catch (Exception e) { S.Log($"mon travail : {e.Message}"); _ws = null; StopWatching(); Go("mywork"); RenderList(); return; }
         if (_active && (_watcher == null || !string.Equals(_watcher.Path, rootDir, PathCmp))) StartWatching();
         RenderOpen();
     }
 
     // ---------- Suivi en direct ----------
+
+    bool _scanning, _scanAgain;
+
+    /// <summary>
+    /// Après une rafale de changements dans le dossier (VS Code, Explorateur) : passage complet sur le disque
+    /// (fichiers déplacés, ajoutés, modifiés) en arrière-plan, puis rechargement sur le thread de l'interface.
+    /// </summary>
+    void Rescan()
+    {
+        if (_scanning) { _scanAgain = true; return; }
+        _scanning = true;
+        Task.Run(S.RescanDisk).ContinueWith(t => Dispatcher.BeginInvoke(() =>
+        {
+            _scanning = false;
+            var again = _scanAgain;
+            _scanAgain = false;
+            if (t.IsCompletedSuccessfully && t.Result) S.NotifyChanged();
+            if (!_active) return;
+            if (again) Rescan(); // changements arrivés pendant le passage
+            Reload();
+        }), TaskScheduler.Default);
+    }
 
     void StartWatching()
     {
@@ -91,7 +111,8 @@ public sealed class WorkspacePage : UserControl, IReloadable
     // ---------- Aides ----------
 
     void Toast(string msg) => _w.ShowToast(msg);
-    void Guard(Action a) { try { a(); } catch (Exception e) { Toast(e.Message); } }
+    void Guard(Action a) { try { a(); } catch (Exception e) { S.Log($"mon travail : {e}"); Toast(e.Message); } }
+    IntPtr Owner() => new System.Windows.Interop.WindowInteropHelper(Window.GetWindow(this)).Handle;
     void Go(string target) => Dispatcher.BeginInvoke(() => _w.Vm.Go(target));
     void CopyPath(string path) { try { Clipboard.SetText(path); Toast("Chemin copié"); } catch (Exception e) { Toast(e.Message); } }
     void Open(string path) { if (Shell.Open(path) is { } err) Toast($"Impossible d'ouvrir : {err}"); }
@@ -183,6 +204,7 @@ public sealed class WorkspacePage : UserControl, IReloadable
         var owner = Window.GetWindow(this);
         if (PromptDialog.Choose(owner, "Nouvel espace", "Matière de l'espace", courses, null) is not { } cid) return;
         if (PromptDialog.Ask(owner, "Nouvel espace", "Nom de l'espace (ex. TD09, SAE1.04)", "") is not { } name) return;
+        if (string.IsNullOrWhiteSpace(name)) { Toast("Donne un nom à l'espace."); return; }
         Guard(() =>
         {
             var ws = S.Work.Create(long.Parse(cid), name);
@@ -199,7 +221,17 @@ public sealed class WorkspacePage : UserControl, IReloadable
         Guard(() =>
         {
             if (ws.Id == WorkspaceId) StopWatching();
-            if (Directory.Exists(dir)) Shell.TrashFolder(dir);
+            if (S.Work.DirShared(ws))
+                Toast("Son dossier sert aussi à un autre espace : il reste en place.");
+            else if (!Shell.TrashFolder(dir, Owner()))
+            {
+                // Annulé, ou en partie seulement : rien n'est oublié de ce qui est encore sur le disque.
+                S.Work.ForgetGone(dir);
+                S.NotifyChanged();
+                Toast("Le dossier n'a pas été (entièrement) mis à la corbeille.");
+                Reload();
+                return;
+            }
             S.Work.Remove(ws.Id);
             S.NotifyChanged();
             if (ws.Id == WorkspaceId) Go("mywork"); else Reload();
@@ -223,12 +255,17 @@ public sealed class WorkspacePage : UserControl, IReloadable
         if (ws.SubjectFileId is { } sid)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-            var sub = W.Text($"Sujet : {item?.SubjectName ?? "fichier introuvable"}", "TMuted");
+            // Sujet mis à la corbeille ou disparu du disque : pas de bouton qui ne mènerait nulle part.
+            string? subjectPath = null;
+            try { var sf = S.Lib.GetFile(sid); var p = S.Lib.Abs(sf.LocalPath); if (!sf.UserDeleted && !sf.Missing && File.Exists(p)) subjectPath = p; }
+            catch (Exception e) { S.Log($"mon travail : {e.Message}"); }
+            var sub = W.Text(item?.SubjectName == null ? "Sujet : fichier introuvable"
+                : $"Sujet : {item.SubjectName}{(subjectPath == null ? " (introuvable)" : "")}", "TMuted");
             sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(0, 0, 10, 0);
             sp.Children.Add(sub);
-            if (item?.SubjectName != null)
+            if (subjectPath != null)
             {
-                var b = Btn("Ouvrir", () => Guard(() => Open(S.Lib.Abs(S.Lib.GetFile(sid).LocalPath))));
+                var b = Btn("Ouvrir le sujet", () => Open(subjectPath));
                 b.Margin = new Thickness(0);
                 sp.Children.Add(b);
             }
@@ -260,11 +297,29 @@ public sealed class WorkspacePage : UserControl, IReloadable
         bar.Children.Add(Btn("Copier le chemin", () => CopyPath(_cur)));
         _root.Children.Add(bar);
 
-        if (!Directory.Exists(_cur)) { _root.Children.Add(W.Text("Le dossier de cet espace a disparu du disque.", "TMuted")); return; }
-        var dirs = new DirectoryInfo(_cur).GetDirectories().Where(d => !d.Attributes.HasFlag(FileAttributes.Hidden)).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        var files = new DirectoryInfo(_cur).GetFiles().Where(f => !f.Attributes.HasFlag(FileAttributes.Hidden) && !f.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        if (dirs.Count + files.Count == 0) _root.Children.Add(W.Text("Dossier vide : ajoute un fichier avec « + Fichier », ou glisse-en depuis l'Explorateur.", "TMuted"));
+        if (!Directory.Exists(_cur))
+        {
+            _root.Children.Add(W.Text("Le dossier de cet espace a disparu du disque.", "TMuted"));
+            var again = Btn("Recréer le dossier", () => Guard(() => { Directory.CreateDirectory(rootDir); _cur = rootDir; Reload(); }));
+            again.HorizontalAlignment = HorizontalAlignment.Left; again.Margin = new Thickness(0, 8, 0, 0);
+            _root.Children.Add(again);
+            return;
+        }
+        List<DirectoryInfo> dirs;
+        List<FileInfo> files;
+        try
+        {
+            dirs = new DirectoryInfo(_cur).GetDirectories().Where(d => !d.Attributes.HasFlag(FileAttributes.Hidden)).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            files = new DirectoryInfo(_cur).GetFiles().Where(f => !f.Attributes.HasFlag(FileAttributes.Hidden) && !f.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+        catch (Exception e)
+        {
+            S.Log($"mon travail : {e.Message}");
+            _root.Children.Add(W.Text($"Contenu illisible : {e.Message}", "TMuted"));
+            return;
+        }
+        if (dirs.Count + files.Count == 0) _root.Children.Add(W.Text("Dossier vide : ajoute un fichier avec « + Fichier », ou ouvre le dossier dans VS Code ou l'Explorateur.", "TMuted"));
         foreach (var d in dirs)
         {
             var path = d.FullName;
@@ -341,9 +396,11 @@ public sealed class WorkspacePage : UserControl, IReloadable
                 "Tu pourras le restaurer depuis la Corbeille.", "Mettre à la corbeille")) return;
         Guard(() =>
         {
-            if (folder) { if (Directory.Exists(path)) Shell.TrashFolder(path); } else if (File.Exists(path)) Shell.Trash(path);
-            S.Work.Forget(path);
+            var gone = folder ? Shell.TrashFolder(path, Owner()) : Shell.Trash(path, Owner());
+            // Seul ce qui est vraiment parti est oublié : jamais de ligne vivante pour un fichier à la corbeille, ni l'inverse.
+            S.Work.ForgetGone(path);
             S.NotifyChanged();
+            if (!gone) Toast(folder ? "Le dossier n'a pas été (entièrement) mis à la corbeille." : "Le fichier n'a pas été mis à la corbeille.");
             Reload();
         });
     }

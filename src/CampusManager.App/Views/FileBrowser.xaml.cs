@@ -189,7 +189,8 @@ public partial class FileBrowser : UserControl
         Act(() =>
         {
             var abs = S.Lib.Abs(r.F.Path);
-            if (File.Exists(abs)) Shell.Trash(abs);
+            var owner = new System.Windows.Interop.WindowInteropHelper(Window.GetWindow(this)).Handle;
+            if (!Shell.Trash(abs, owner)) throw new IOException("le fichier n'a pas été mis à la corbeille");
             S.Lib.MarkDeleted(r.Id);
             _w.Vm.Selected = null;
         }, "Fichier mis à la corbeille");

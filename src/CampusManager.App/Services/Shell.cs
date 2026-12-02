@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Microsoft.VisualBasic.FileIO;
 
 namespace CampusManager.App.Services;
 
@@ -43,11 +42,47 @@ public static class Shell
         catch { /* Explorateur indisponible */ }
     }
 
-    public static void Trash(string path) =>
-        FileSystem.DeleteFile(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+    // SHFileOperation : la structure est compactée sur 1 octet en 32 bits, alignée normalement en 64 bits (shellapi.h).
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FileOp64 { public IntPtr Hwnd; public uint Func; public string From; public string? To; public ushort Flags; public int Aborted; public IntPtr NameMappings; public string? Title; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 1)]
+    struct FileOp32 { public IntPtr Hwnd; public uint Func; public string From; public string? To; public ushort Flags; public int Aborted; public IntPtr NameMappings; public string? Title; }
 
-    public static void TrashFolder(string dir) =>
-        FileSystem.DeleteDirectory(dir, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHFileOperationW")]
+    static extern int SHFileOperation64(ref FileOp64 op);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHFileOperationW")]
+    static extern int SHFileOperation32(ref FileOp32 op);
+
+    const uint FoDelete = 0x3;
+    // Corbeille ; pas de 2ᵉ « Voulez-vous… » (déjà demandé) ; MAIS avertissement Windows si l'élément ne peut pas
+    // aller à la corbeille (trop gros, clé USB, réseau) : jamais de suppression définitive silencieuse.
+    const ushort FofAllowUndo = 0x40, FofNoConfirmation = 0x10, FofWantNukeWarning = 0x4000;
+
+    /// <summary>
+    /// Met un fichier ou un dossier à la corbeille Windows. Retourne vrai seulement s'il n'existe plus ensuite ;
+    /// faux si l'utilisateur a annulé (par exemple à l'avertissement de suppression définitive) ou en cas d'échec,
+    /// éventuellement partiel pour un dossier : l'appelant ne doit alors oublier que ce qui est vraiment parti.
+    /// </summary>
+    public static bool Trash(string path, IntPtr owner = default)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (!Path.Exists(full)) return true;
+        var from = full + "\0"; // liste terminée par deux \0 (le second est ajouté par le marshalling)
+        const ushort flags = FofAllowUndo | FofNoConfirmation | FofWantNukeWarning;
+        if (IntPtr.Size == 8)
+        {
+            var op = new FileOp64 { Hwnd = owner, Func = FoDelete, From = from, Flags = flags };
+            SHFileOperation64(ref op);
+        }
+        else
+        {
+            var op = new FileOp32 { Hwnd = owner, Func = FoDelete, From = from, Flags = flags };
+            SHFileOperation32(ref op);
+        }
+        return !Path.Exists(full);
+    }
+
+    public static bool TrashFolder(string dir, IntPtr owner = default) => Trash(dir, owner);
 
     static string? _vsCode;
     static bool _vsCodeDone;
