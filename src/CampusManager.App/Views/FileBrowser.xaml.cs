@@ -217,6 +217,7 @@ public partial class FileBrowser : UserControl
             if (Shell.OpenWith(S.Lib.Abs(f.Path), owner) is { } err) _w.ShowToast($"Impossible d'ouvrir : {err}");
         });
         Add("Ouvrir l'emplacement", () => Shell.Reveal(S.Lib.Abs(f.Path)));
+        if (SubjectWork.Applies(f)) Add(SubjectWork.Label(f), () => SubjectWork.Run(Window.GetWindow(this), f));
         m.Items.Add(new Separator());
         Add("Renommer", () => Rename(r));
         Add("Changer de catégorie", () =>

@@ -74,7 +74,14 @@ public sealed class DetailsPane : Border
         var with = new Button { Style = (Style)FindResource("BtnGhost"), Content = "Ouvrir avec…", Margin = new Thickness(8, 0, 0, 0) };
         with.Click += (_, _) => Shell.OpenWith(d.AbsPath, new System.Windows.Interop.WindowInteropHelper(Window.GetWindow(this)).Handle);
         actions.Children.Add(open); actions.Children.Add(with); actions.Children.Add(reveal);
-        _root.Children.Add(actions);
+        if (SubjectWork.Applies(f))
+        {
+            var work = new Button { Style = (Style)FindResource("BtnGhost"), Content = SubjectWork.Label(f), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 10) };
+            work.Click += (_, _) => SubjectWork.Run(Window.GetWindow(this), f);
+            _root.Children.Add(actions);
+            _root.Children.Add(work);
+        }
+        else _root.Children.Add(actions);
 
         var meta = new Grid();
         meta.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
