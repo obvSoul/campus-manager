@@ -56,10 +56,28 @@ public partial class FileBrowser : UserControl
 
     Dictionary<long, string> _snippets = [];
 
-    public void Show(List<FileItem> files, string mode, bool showCourse, string empty, Dictionary<long, string>? snippets = null)
+    static readonly (string Kind, string Label)[] Filters = [("all", "Tous"), ("work", "TD / TP"), ("recent", "Récents"), ("favorites", "Favoris")];
+
+    /// <summary>Barre de filtres de l'onglet Fichiers ; <paramref name="filter"/> = vue active, null = barre masquée.</summary>
+    void ShowFilters(string? filter)
+    {
+        FilterBar.Visibility = filter == null ? Visibility.Collapsed : Visibility.Visible;
+        if (filter == null) return;
+        if (FilterBar.Children.Count == 0)
+            foreach (var (kind, label) in Filters)
+            {
+                var b = new Button { Style = (Style)FindResource("Tab"), Content = label, Tag = kind };
+                b.Click += (_, _) => _w.Vm.Go(kind);
+                FilterBar.Children.Add(b);
+            }
+        foreach (var b in FilterBar.Children.OfType<Button>()) Controls.Ui.SetActive(b, (string)b.Tag == filter);
+    }
+
+    public void Show(List<FileItem> files, string mode, bool showCourse, string empty, Dictionary<long, string>? snippets = null, string? filter = null)
     {
         _files = files; _mode = mode; _showCourse = showCourse; _snippets = snippets ?? [];
         EmptyText.Text = empty;
+        ShowFilters(filter);
         Render();
     }
 

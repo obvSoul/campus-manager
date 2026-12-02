@@ -28,8 +28,10 @@ public partial class MainWindow : Window
     static readonly (string Page, string Label)[] NavItems =
     [
         ("home", "Accueil"), ("all", "Fichiers"), ("assignments", "Devoirs"),
-        ("work", "TD / TP"), ("recent", "Récents"), ("favorites", "Favoris"),
     ];
+
+    /// <summary>Vues regroupées sous l'onglet « Fichiers » (filtres en haut de la page).</summary>
+    static bool IsFilesFilter(string kind) => kind is "all" or "work" or "recent" or "favorites";
 
     public MainWindow(string page)
     {
@@ -236,9 +238,11 @@ public partial class MainWindow : Window
         }
         else parts = [v.Kind switch
         {
-            "home" => "Accueil", "all" => "Tous les fichiers", "recent" => "Récemment ajoutés", "favorites" => "Favoris",
-            "assignments" => "Devoirs", "work" => "TD / TP", "settings" => "Paramètres", _ => $"Recherche « {v.Query} »",
+            "home" => "Accueil", "all" => "Fichiers", "recent" => "Fichiers", "favorites" => "Fichiers",
+            "assignments" => "Devoirs", "work" => "Fichiers", "settings" => "Paramètres", _ => $"Recherche « {v.Query} »",
         }];
+        if (v.Kind is "recent" or "favorites" or "work")
+            parts.Add(v.Kind switch { "recent" => "Récents", "favorites" => "Favoris", _ => "TD / TP" });
         for (var i = 0; i < parts.Count; i++)
         {
             if (i > 0)
@@ -302,7 +306,7 @@ public partial class MainWindow : Window
     void ShowView(bool keepPage = false)
     {
         var v = Vm.View;
-        foreach (var b in Nav.Children.OfType<Button>()) Ui.SetActive(b, (string)b.Tag == v.Kind);
+        foreach (var b in Nav.Children.OfType<Button>()) Ui.SetActive(b, (string)b.Tag == (IsFilesFilter(v.Kind) ? "all" : v.Kind));
         Ui.SetActive(SettingsNav, v.Kind == "settings");
         if (v.Kind != "search" && Search.Text.Length > 0) { _suppressSearch = true; Search.Text = ""; _suppressSearch = false; }
         // La matière où l'on arrive est dépliée dans l'arborescence (pas lors d'un simple rafraîchissement,
@@ -321,6 +325,7 @@ public partial class MainWindow : Window
         if (page is FileBrowser browser)
             browser.Show(Vm.Files, Vm.Mode, showCourse: v.Kind != "course",
                 snippets: v.Kind == "search" ? Core.Search.ContentIndex.Snippets(S.Db, Vm.Files.Select(f => f.Id), v.Query) : null,
+                filter: IsFilesFilter(v.Kind) ? v.Kind : null,
                 empty: v.Kind == "favorites" ? "Aucun favori : clic droit sur un fichier > Ajouter aux favoris." : v.Kind == "search" ? "Aucun résultat." : "Aucun fichier ici.");
         else if (keepPage && page == _page) (page as IReloadable)?.Reload();
         if (page != _page) { _page = page; PageHost.Content = page; }
