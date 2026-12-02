@@ -153,4 +153,33 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Equal("Programmation C", l[1].Course);
         Assert.Equal("Semestre 1", l[1].Semester);
     }
+
+    [Fact]
+    public void NewFile_ExtensionCannotEscapeDir()
+    {
+        var dir = _ws.Dir(_ws.Create(_course, "TD09"));
+        _ws.NewFolder(dir, "x");
+        string? p = null;
+        try { p = _ws.NewFile(dir, "x", @"./../../evil"); } catch (Exception e) when (e is IOException or ArgumentException) { }
+        if (p != null) Assert.Equal(Path.GetFullPath(dir), Path.GetDirectoryName(Path.GetFullPath(p)));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(dir)!));
+        Assert.Empty(Directory.GetFiles(dir, "*evil*", SearchOption.AllDirectories).Where(f => Path.GetDirectoryName(f) != dir));
+    }
+
+    [Fact]
+    public void Create_DottedNameTwice_GetsSuffixAtEnd()
+    {
+        _ws.Create(_course, "SAE1.04");
+        Assert.Equal("SAE1.04 (2)", _ws.Create(_course, "SAE1.04").Name);
+    }
+
+    [Fact]
+    public void Rename_OntoExistingName_Throws()
+    {
+        var dir = _ws.Dir(_ws.Create(_course, "TD09"));
+        var a = _ws.NewFile(dir, "a", ".c");
+        _ws.NewFile(dir, "b", ".c");
+        Assert.Equal("Un élément porte déjà ce nom", Assert.Throws<IOException>(() => _ws.Rename(a, "b.c")).Message);
+        Assert.Equal("Un élément porte déjà ce nom", Assert.Throws<IOException>(() => _ws.Rename(a, "a.c")).Message);
+    }
 }

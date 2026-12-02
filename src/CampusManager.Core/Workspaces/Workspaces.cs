@@ -46,7 +46,10 @@ public sealed partial class Workspaces(Db.Db db, Library.Library lib)
     public Workspace Create(long courseId, string name, long? subjectFileId = null)
     {
         if (subjectFileId is { } sf && ForSubject(sf) is { } existing) return existing;
-        var path = Names.UniquePath(lib.CourseDir(courseId, WorkCategory.Name), Names.Sanitize(name));
+        var baseDir = lib.CourseDir(courseId, WorkCategory.Name);
+        var stem = Names.Sanitize(name);
+        var path = Path.Combine(baseDir, stem);
+        for (var i = 2; Path.Exists(path); i++) path = Path.Combine(baseDir, $"{stem} ({i})"); // dossier : le suffixe va à la fin, pas avant le « . »
         Directory.CreateDirectory(path);
         var id = db.Insert("INSERT INTO workspaces(course_id,name,rel_dir,subject_file_id,created_at) VALUES(@courseId,@n,@rel,@sf,@now)",
             new { courseId, n = Path.GetFileName(path), rel = Rel(path), sf = subjectFileId, now = Now() });
@@ -67,8 +70,10 @@ public sealed partial class Workspaces(Db.Db db, Library.Library lib)
     public string NewFile(string dir, string name, string ext)
     {
         if (ext.Length > 0 && !ext.StartsWith('.')) ext = "." + ext;
-        var fileName = Names.Sanitize(name) + ext;
+        var fileName = Names.Sanitize(Names.Sanitize(name) + ext); // l'extension est nettoyée aussi : pas de séparateur
         var path = Path.Combine(dir, fileName);
+        if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)), Library.Library.PathComparison))
+            throw new IOException(Taken);
         if (File.Exists(path) || Directory.Exists(path)) throw new IOException(Taken);
         var text = ext.ToLowerInvariant() switch
         {
@@ -94,7 +99,7 @@ public sealed partial class Workspaces(Db.Db db, Library.Library lib)
     {
         var dest = Path.Combine(Path.GetDirectoryName(absPath)!, Names.Sanitize(newName));
         // Changer seulement la casse (Windows) : même élément, pas un doublon.
-        if ((File.Exists(dest) || Directory.Exists(dest)) && !string.Equals(dest, absPath, Library.Library.PathComparison))
+        if ((File.Exists(dest) || Directory.Exists(dest)) && (string.Equals(dest, absPath, StringComparison.Ordinal) || !string.Equals(dest, absPath, Library.Library.PathComparison)))
             throw new IOException(Taken);
         var isDir = Directory.Exists(absPath);
         if (isDir) Directory.Move(absPath, dest); else File.Move(absPath, dest);
