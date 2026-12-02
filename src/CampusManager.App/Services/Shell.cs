@@ -45,4 +45,47 @@ public static class Shell
 
     public static void Trash(string path) =>
         FileSystem.DeleteFile(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+
+    public static void TrashFolder(string dir) =>
+        FileSystem.DeleteDirectory(dir, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+
+    static string? _vsCode;
+    static bool _vsCodeDone;
+
+    /// <summary>Chemin de VS Code (jamais VSCodium), ou null s'il n'est pas installé. Résultat en cache.</summary>
+    public static string? VsCodePath()
+    {
+        if (_vsCodeDone) return _vsCode;
+        _vsCodeDone = true;
+        string[] known =
+        [
+            Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "", "Programs", "Microsoft VS Code", "Code.exe"),
+            Path.Combine(Environment.GetEnvironmentVariable("ProgramFiles") ?? "", "Microsoft VS Code", "Code.exe"),
+        ];
+        _vsCode = known.FirstOrDefault(File.Exists);
+        if (_vsCode != null) return _vsCode;
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            foreach (var name in new[] { "code.cmd", "code.exe" })
+                try
+                {
+                    var p = Path.Combine(dir.Trim().Trim('"'), name);
+                    if (File.Exists(p)) return _vsCode = p;
+                }
+                catch { /* entrée PATH invalide */ }
+        return null;
+    }
+
+    /// <summary>Ouvre un fichier ou un dossier dans VS Code. Retourne un message d'erreur, ou null.</summary>
+    public static string? OpenInVsCode(string path)
+    {
+        if (VsCodePath() is not { } exe) return "VS Code n'est pas installé";
+        try
+        {
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true };
+            psi.ArgumentList.Add(path);
+            Process.Start(psi);
+            return null;
+        }
+        catch (Exception e) { return e.Message; }
+    }
 }

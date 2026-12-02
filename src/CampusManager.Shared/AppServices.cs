@@ -2,6 +2,7 @@ using CampusManager.Core.Db;
 using CampusManager.Core.Library;
 using CampusManager.Core.Queries;
 using CampusManager.Core.Sync;
+using CampusManager.Core.Workspaces;
 
 namespace CampusManager.Shared;
 
@@ -16,6 +17,7 @@ public sealed class AppServices : IDisposable
 
     public Db Db { get; }
     public Library Lib { get; }
+    public Workspaces Work { get; }
     public string DataDir { get; }
     public SyncState State { get; private set; }
     public event Action<SyncState>? StateChanged;
@@ -41,6 +43,7 @@ public sealed class AppServices : IDisposable
         var root = Db.One<string>("SELECT value FROM settings WHERE key='root'")
             ?? defaultRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Campus Manager");
         Lib = new Library(Db, root);
+        Work = new Workspaces(Db, Lib);
         Db.Execute("INSERT OR IGNORE INTO settings(key,value) VALUES('root',@root)", new { root });
         var last = Db.One<long?>("SELECT finished_at FROM sync_log WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1");
         State = new(false, "", last, false);

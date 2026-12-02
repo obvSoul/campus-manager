@@ -1,0 +1,348 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using CampusManager.App.Services;
+using CampusManager.App.ViewModels;
+using CampusManager.Core.Workspaces;
+using IconCtl = CampusManager.App.Controls.Icon;
+
+namespace CampusManager.App.Views;
+
+/// <summary>Onglet « Mon travail » : liste des espaces (un dossier par TD/TP/SAÉ), puis contenu d'un espace.</summary>
+public sealed class WorkspacePage : UserControl, IReloadable
+{
+    static AppServices S => App.Services;
+    static readonly StringComparison PathCmp = Core.Library.Library.PathComparison;
+    static readonly string[] Exts = [".py", ".c", ".h", ".sql", ".html", ".css", ".js", ".md", ".txt"];
+
+    readonly MainWindow _w;
+    readonly StackPanel _root = new() { Margin = new Thickness(0, 0, 6, 8), MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    FileSystemWatcher? _watcher;
+    Workspace? _ws;
+    string _cur = "";
+
+    public long WorkspaceId { get; }
+
+    public WorkspacePage(MainWindow w, long workspaceId)
+    {
+        _w = w;
+        WorkspaceId = workspaceId;
+        Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _root };
+        _debounce.Tick += (_, _) =>
+        {
+            _debounce.Stop();
+            try { if (S.Lib.AdoptUntracked() > 0) S.NotifyChanged(); } catch (Exception e) { S.Log($"mon travail : {e.Message}"); }
+            Reload();
+        };
+        Unloaded += (_, _) => { StopWatching(); _debounce.Stop(); };
+        Loaded += (_, _) => { if (_ws != null && _watcher == null) StartWatching(); };
+        Reload();
+    }
+
+    public void Reload()
+    {
+        if (WorkspaceId == 0) { _ws = null; StopWatching(); RenderList(); return; }
+        try { _ws = S.Work.Get(WorkspaceId); }
+        catch { _ws = null; StopWatching(); _w.Vm.Go("mywork"); return; }
+        var rootDir = S.Work.Dir(_ws);
+        if (_cur.Length == 0 || !Inside(_cur) || !Directory.Exists(_cur)) _cur = rootDir;
+        if (_watcher == null || !string.Equals(_watcher.Path, rootDir, PathCmp)) StartWatching();
+        RenderOpen();
+    }
+
+    // ---------- Suivi en direct ----------
+
+    void StartWatching()
+    {
+        StopWatching();
+        if (_ws == null) return;
+        var dir = S.Work.Dir(_ws);
+        if (!Directory.Exists(dir)) return;
+        try
+        {
+            var fw = new FileSystemWatcher(dir) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size };
+            FileSystemEventHandler h = (_, _) => Poke();
+            fw.Created += h; fw.Deleted += h; fw.Changed += h;
+            fw.Renamed += (_, _) => Poke();
+            fw.EnableRaisingEvents = true;
+            _watcher = fw;
+        }
+        catch (Exception e) { S.Log($"mon travail : suivi impossible : {e.Message}"); }
+    }
+
+    void StopWatching() { _watcher?.Dispose(); _watcher = null; }
+
+    // Évènements sur un thread de fond : on revient sur le thread de l'interface et on regroupe les rafales.
+    void Poke() => Dispatcher.BeginInvoke(() => { _debounce.Stop(); _debounce.Start(); });
+
+    bool Inside(string path)
+    {
+        if (_ws == null) return false;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(S.Work.Dir(_ws)));
+        var p = Path.GetFullPath(path);
+        return p.Equals(root, PathCmp) || p.StartsWith(root + Path.DirectorySeparatorChar, PathCmp);
+    }
+
+    // ---------- Aides ----------
+
+    void Toast(string msg) => _w.ShowToast(msg);
+    void Guard(Action a) { try { a(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Toast(e.Message); } }
+    void Go(string target) => Dispatcher.BeginInvoke(() => _w.Vm.Go(target));
+    void CopyPath(string path) { try { Clipboard.SetText(path); Toast("Chemin copié"); } catch (Exception e) { Toast(e.Message); } }
+    void Open(string path) { if (Shell.Open(path) is { } err) Toast($"Impossible d'ouvrir : {err}"); }
+    void Code(string path) { if (Shell.OpenInVsCode(path) is { } err) Toast($"VS Code : {err}"); }
+
+    static MenuItem Item(ContextMenu m, string label, Action a, bool danger = false)
+    {
+        var mi = new MenuItem { Header = label };
+        if (danger) mi.SetResourceReference(ForegroundProperty, "Bad");
+        mi.Click += (_, _) => a();
+        m.Items.Add(mi);
+        return mi;
+    }
+
+    Button Btn(string label, Action a, bool primary = false)
+    {
+        var b = new Button { Content = label, Style = (Style)FindResource(primary ? "BtnPrimary" : "BtnGhost"), Margin = new Thickness(0, 0, 8, 6) };
+        b.Click += (_, _) => a();
+        return b;
+    }
+
+    Button RowBtn(FrameworkElement content, Action single, Action? dbl = null)
+    {
+        var b = new Button { Style = (Style)FindResource("Row"), Padding = new Thickness(10, 7, 10, 7), HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = content };
+        if (dbl == null) b.Click += (_, _) => single();
+        else b.PreviewMouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { e.Handled = true; dbl(); } };
+        return b;
+    }
+
+    static DockPanel Line(string icon, string name, string? sub, string right)
+    {
+        var d = new DockPanel();
+        var ic = new IconCtl { Kind = icon, Size = 16, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        ic.SetResourceReference(IconCtl.ForegroundProperty, icon == "folder" ? "Accent" : "Muted");
+        d.Children.Add(ic);
+        var r = W.Text(right, "Small"); r.VerticalAlignment = VerticalAlignment.Center; r.Margin = new Thickness(12, 0, 0, 0);
+        DockPanel.SetDock(r, Dock.Right);
+        d.Children.Add(r);
+        var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        t.Children.Add(W.Text(name, weight: FontWeights.SemiBold));
+        if (sub != null) t.Children.Add(W.Text(sub, "Small"));
+        d.Children.Add(t);
+        return d;
+    }
+
+    static string When(DateTime d) => d.ToString("dd/MM/yyyy HH:mm");
+
+    // ---------- Liste des espaces ----------
+
+    void RenderList()
+    {
+        _root.Children.Clear();
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+        bar.Children.Add(Btn("Nouvel espace", NewSpace, primary: true));
+        var hint = W.Text("Un dossier par TD, TP ou SAÉ, rangé sous la matière", "Small");
+        hint.VerticalAlignment = VerticalAlignment.Center; hint.Margin = new Thickness(4, 0, 0, 6);
+        bar.Children.Add(hint);
+        _root.Children.Add(bar);
+
+        var items = S.Work.List();
+        if (items.Count == 0) { _root.Children.Add(W.Text("Aucun espace pour l'instant : crée-en un avec « Nouvel espace ».", "TMuted")); return; }
+        foreach (var g in items.GroupBy(i => (i.W.CourseId, i.Course, i.Semester)).OrderByDescending(g => g.Max(i => i.W.CreatedAt)))
+        {
+            var title = W.Text($"{g.Key.Course.ToUpperInvariant()}  ·  {g.Key.Semester}", "SectionTitle");
+            _root.Children.Add(title);
+            foreach (var it in g)
+            {
+                var id = it.W.Id;
+                var row = RowBtn(Line("folder", it.W.Name, it.SubjectName, When(DateTimeOffset.FromUnixTimeSeconds(it.W.CreatedAt).LocalDateTime)), () => Go($"mywork/{id}"));
+                var m = new ContextMenu();
+                var dir = S.Work.Dir(it.W);
+                Item(m, "Ouvrir", () => Go($"mywork/{id}"));
+                if (Shell.VsCodePath() != null) Item(m, "Ouvrir dans VS Code", () => Code(dir));
+                Item(m, "Ouvrir dans l'Explorateur", () => Open(dir));
+                Item(m, "Copier le chemin", () => CopyPath(dir));
+                m.Items.Add(new Separator());
+                Item(m, "Supprimer l'espace…", () => DeleteSpace(it.W), danger: true);
+                row.ContextMenu = m;
+                _root.Children.Add(row);
+            }
+        }
+    }
+
+    void NewSpace()
+    {
+        var courses = _w.Vm.Tree.SelectMany(s => s.Courses.Select(c => (c.Id.ToString(), $"{s.Name} · {c.Folder}"))).ToList();
+        if (courses.Count == 0) { Toast("Aucune matière : synchronise d'abord avec EPREL."); return; }
+        var owner = Window.GetWindow(this);
+        if (PromptDialog.Choose(owner, "Nouvel espace", "Matière de l'espace", courses, null) is not { } cid) return;
+        if (PromptDialog.Ask(owner, "Nouvel espace", "Nom de l'espace (ex. TD09, SAE1.04)", "") is not { } name) return;
+        Guard(() =>
+        {
+            var ws = S.Work.Create(long.Parse(cid), name);
+            S.NotifyChanged();
+            Go($"mywork/{ws.Id}");
+        });
+    }
+
+    void DeleteSpace(Workspace ws)
+    {
+        var dir = S.Work.Dir(ws);
+        if (!ConfirmDialog.Ask(Window.GetWindow(this), $"Supprimer l'espace « {ws.Name} » ?",
+                "Le dossier et tout son contenu iront à la corbeille Windows : tu pourras les restaurer depuis la Corbeille.", "Mettre à la corbeille")) return;
+        Guard(() =>
+        {
+            if (ws.Id == WorkspaceId) StopWatching();
+            if (Directory.Exists(dir)) Shell.TrashFolder(dir);
+            S.Work.Remove(ws.Id);
+            S.NotifyChanged();
+            if (ws.Id == WorkspaceId) Go("mywork"); else Reload();
+        });
+    }
+
+    // ---------- Espace ouvert ----------
+
+    void RenderOpen()
+    {
+        _root.Children.Clear();
+        var ws = _ws!;
+        var rootDir = S.Work.Dir(ws);
+        var item = S.Work.List().FirstOrDefault(i => i.W.Id == ws.Id);
+
+        _root.Children.Add(W.Text(ws.Name, size: 20, weight: FontWeights.SemiBold));
+        var meta = W.Text(item == null ? "" : $"{item.Course} · {item.Semester}", "TMuted");
+        meta.Margin = new Thickness(0, 2, 0, 6);
+        _root.Children.Add(meta);
+        if (ws.SubjectFileId is { } sid)
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            var sub = W.Text($"Sujet : {item?.SubjectName ?? "fichier introuvable"}", "TMuted");
+            sub.VerticalAlignment = VerticalAlignment.Center; sub.Margin = new Thickness(0, 0, 10, 0);
+            sp.Children.Add(sub);
+            if (item?.SubjectName != null)
+            {
+                var b = Btn("Ouvrir", () => Guard(() => Open(S.Lib.Abs(S.Lib.GetFile(sid).LocalPath))));
+                b.Margin = new Thickness(0);
+                sp.Children.Add(b);
+            }
+            _root.Children.Add(sp);
+        }
+
+        // Fil d'Ariane de l'espace : « Mes espaces › TD09 › sous-dossier »
+        var crumbs = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        void Crumb(string text, string? path, bool last)
+        {
+            var t = W.Text(text, last ? null : "TMuted");
+            if (!last) { t.Cursor = Cursors.Hand; t.MouseLeftButtonUp += (_, _) => { if (path == null) Go("mywork"); else { _cur = path; RenderOpen(); } }; }
+            crumbs.Children.Add(t);
+            if (!last) crumbs.Children.Add(W.Text("  ›  ", "TMuted"));
+        }
+        var rel = Path.GetRelativePath(rootDir, _cur);
+        var segs = rel == "." ? [] : rel.Split(Path.DirectorySeparatorChar);
+        Crumb("Mes espaces", null, false);
+        var acc = rootDir;
+        Crumb(ws.Name, rootDir, segs.Length == 0);
+        for (var i = 0; i < segs.Length; i++) { acc = Path.Combine(acc, segs[i]); Crumb(segs[i], acc, i == segs.Length - 1); }
+        _root.Children.Add(crumbs);
+
+        var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+        bar.Children.Add(Btn("+ Fichier", NewFile, primary: true));
+        bar.Children.Add(Btn("+ Dossier", NewFolder));
+        if (Shell.VsCodePath() != null) bar.Children.Add(Btn("Ouvrir dans VS Code", () => Code(_cur)));
+        bar.Children.Add(Btn("Explorateur", () => Open(_cur)));
+        bar.Children.Add(Btn("Copier le chemin", () => CopyPath(_cur)));
+        _root.Children.Add(bar);
+
+        if (!Directory.Exists(_cur)) { _root.Children.Add(W.Text("Le dossier de cet espace a disparu du disque.", "TMuted")); return; }
+        var dirs = new DirectoryInfo(_cur).GetDirectories().Where(d => !d.Attributes.HasFlag(FileAttributes.Hidden)).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var files = new DirectoryInfo(_cur).GetFiles().Where(f => !f.Attributes.HasFlag(FileAttributes.Hidden) && !f.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (dirs.Count + files.Count == 0) _root.Children.Add(W.Text("Dossier vide : ajoute un fichier avec « + Fichier », ou glisse-en depuis l'Explorateur.", "TMuted"));
+        foreach (var d in dirs)
+        {
+            var path = d.FullName;
+            var row = RowBtn(Line("folder", d.Name, null, When(d.LastWriteTime)), () => { }, () => Dispatcher.BeginInvoke(() => { _cur = path; RenderOpen(); }));
+            var m = new ContextMenu();
+            Item(m, "Ouvrir", () => { _cur = path; RenderOpen(); });
+            if (Shell.VsCodePath() != null) Item(m, "Ouvrir dans VS Code", () => Code(path));
+            Item(m, "Copier le chemin", () => CopyPath(path));
+            Item(m, "Renommer", () => Rename(path));
+            m.Items.Add(new Separator());
+            Item(m, "Mettre à la corbeille…", () => Trash(path, true), danger: true);
+            row.ContextMenu = m;
+            _root.Children.Add(row);
+        }
+        foreach (var f in files)
+        {
+            var path = f.FullName;
+            var row = RowBtn(Line("files", f.Name, null, $"{When(f.LastWriteTime)}  ·  {Fmt.Size(f.Length)}"), () => { }, () => Open(path));
+            var m = new ContextMenu();
+            Item(m, "Ouvrir", () => Open(path));
+            if (Shell.VsCodePath() != null) Item(m, "Ouvrir dans VS Code", () => Code(path));
+            Item(m, "Ouvrir avec…", () =>
+            {
+                var owner = new System.Windows.Interop.WindowInteropHelper(Window.GetWindow(this)).Handle;
+                if (Shell.OpenWith(path, owner) is { } err) Toast($"Impossible d'ouvrir : {err}");
+            });
+            Item(m, "Copier le chemin", () => CopyPath(path));
+            Item(m, "Renommer", () => Rename(path));
+            m.Items.Add(new Separator());
+            Item(m, "Mettre à la corbeille…", () => Trash(path, false), danger: true);
+            row.ContextMenu = m;
+            _root.Children.Add(row);
+        }
+    }
+
+    // ---------- Actions ----------
+
+    void NewFile()
+    {
+        var owner = Window.GetWindow(this);
+        var opts = Exts.Select(e => (e, e)).Append(("", "(autre : saisir l'extension dans le nom)")).ToList();
+        if (PromptDialog.Choose(owner, "Nouveau fichier", "Type de fichier", opts, ".py") is not { } ext) return;
+        if (PromptDialog.Ask(owner, "Nouveau fichier", "Nom du fichier (sans l'extension)", "") is not { } name) return;
+        Guard(() =>
+        {
+            var path = S.Work.NewFile(_cur, name, ext);
+            S.NotifyChanged();
+            Reload();
+            Code(path);
+        });
+    }
+
+    void NewFolder()
+    {
+        if (PromptDialog.Ask(Window.GetWindow(this), "Nouveau dossier", "Nom du dossier", "") is not { } name) return;
+        Guard(() => { S.Work.NewFolder(_cur, name); Reload(); });
+    }
+
+    void Rename(string path)
+    {
+        if (!Inside(path)) return;
+        if (PromptDialog.Ask(Window.GetWindow(this), "Renommer", "Nouveau nom", Path.GetFileName(path)) is not { } name) return;
+        Guard(() =>
+        {
+            var dest = S.Work.Rename(path, name);
+            if (Directory.Exists(dest) && _cur.StartsWith(path, PathCmp)) _cur = dest + _cur[path.Length..];
+            S.NotifyChanged();
+            Reload();
+        });
+    }
+
+    void Trash(string path, bool folder)
+    {
+        if (!Inside(path)) return;
+        if (!ConfirmDialog.Ask(Window.GetWindow(this), $"Mettre « {Path.GetFileName(path)} » à la corbeille Windows ?",
+                "Tu pourras le restaurer depuis la Corbeille.", "Mettre à la corbeille")) return;
+        Guard(() =>
+        {
+            if (folder) { if (Directory.Exists(path)) Shell.TrashFolder(path); } else if (File.Exists(path)) Shell.Trash(path);
+            S.Work.Forget(path);
+            S.NotifyChanged();
+            Reload();
+        });
+    }
+}

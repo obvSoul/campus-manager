@@ -27,7 +27,7 @@ public partial class MainWindow : Window
 
     static readonly (string Page, string Label)[] NavItems =
     [
-        ("home", "Accueil"), ("all", "Fichiers"), ("assignments", "Devoirs"),
+        ("home", "Accueil"), ("all", "Fichiers"), ("assignments", "Devoirs"), ("mywork", "Mon travail"),
     ];
 
     /// <summary>Vues regroupées sous l'onglet « Fichiers » (filtres en haut de la page).</summary>
@@ -239,8 +239,9 @@ public partial class MainWindow : Window
         else parts = [v.Kind switch
         {
             "home" => "Accueil", "all" => "Fichiers", "recent" => "Fichiers", "favorites" => "Fichiers",
-            "assignments" => "Devoirs", "work" => "Fichiers", "settings" => "Paramètres", _ => $"Recherche « {v.Query} »",
+            "assignments" => "Devoirs", "mywork" => "Mon travail", "work" => "Fichiers", "settings" => "Paramètres", _ => $"Recherche « {v.Query} »",
         }];
+        if (v.Kind == "mywork" && v.WorkspaceId != 0 && WorkspaceName(v.WorkspaceId) is { } wn) parts.Add(wn);
         if (v.Kind is "recent" or "favorites" or "work")
             parts.Add(v.Kind switch { "recent" => "Récents", "favorites" => "Favoris", _ => "TD / TP" });
         for (var i = 0; i < parts.Count; i++)
@@ -265,6 +266,8 @@ public partial class MainWindow : Window
             Crumbs.Children.Add(badge);
         }
     }
+
+    string? WorkspaceName(long id) { try { return S.Work.Get(id).Name; } catch { return null; } }
 
     void UpdateModes()
     {
@@ -319,6 +322,7 @@ public partial class MainWindow : Window
         {
             "home" => keepPage && _page is HomePage h ? h : new HomePage(this),
             "assignments" => keepPage && _page is AssignmentsPage a ? a : new AssignmentsPage(this),
+            "mywork" => keepPage && _page is WorkspacePage wp && wp.WorkspaceId == v.WorkspaceId ? wp : new WorkspacePage(this, v.WorkspaceId),
             "settings" => keepPage && _page is SettingsPage st ? st : new SettingsPage(this),
             _ => _page is FileBrowser fb ? fb : new FileBrowser(this),
         };

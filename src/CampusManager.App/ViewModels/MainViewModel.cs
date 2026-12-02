@@ -4,7 +4,7 @@ using CampusManager.Core.Queries;
 namespace CampusManager.App.ViewModels;
 
 /// <summary>Vue affichée, sous la même forme que les fragments d'URL de la version Electron (« course/12/TD »).</summary>
-public record View(string Kind, long CourseId = 0, string? Category = null, string Query = "")
+public record View(string Kind, long CourseId = 0, string? Category = null, string Query = "", long WorkspaceId = 0)
 {
     public static View Parse(string? h)
     {
@@ -12,6 +12,7 @@ public record View(string Kind, long CourseId = 0, string? Category = null, stri
         var k = p[0];
         if (k == "course" && p.Length > 1 && long.TryParse(p[1], out var id)) return new("course", id, p.Length > 2 && p[2].Length > 0 ? p[2] : null);
         if (k == "search") return new("search", Query: p.Length > 1 ? string.Join('/', p[1..]) : "");
+        if (k == "mywork") return p.Length > 1 && long.TryParse(p[1], out var wid) ? new("mywork", WorkspaceId: wid) : new("mywork");
         return k is "all" or "recent" or "favorites" or "assignments" or "work" or "settings" ? new(k) : new("home");
     }
 
