@@ -8,4 +8,8 @@
     <PackageReference Include="Dapper" Version="2.*" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Les tests tiennent le verrou de la bibliothèque (Library.Gate) pour vérifier que l'interface n'attend jamais. -->
+    <InternalsVisibleTo Include="CampusManager.Portable.Tests" />
+  </ItemGroup>
 </Project>

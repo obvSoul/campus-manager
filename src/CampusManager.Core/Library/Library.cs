@@ -326,10 +326,12 @@ public class Library
     {
         if (!Directory.Exists(from)) return;
         Directory.CreateDirectory(to);
+        // Comme Workspaces.Create : jamais le dossier (même disparu) d'une autre ligne.
+        var used = _db.All<string>("SELECT rel_dir FROM workspaces").ToHashSet(PathComparer);
         foreach (var entry in new DirectoryInfo(from).GetFileSystemInfos())
         {
             var isDir = entry is DirectoryInfo;
-            var dest = isDir ? Names.UniqueDirPath(to, entry.Name) : Names.UniquePath(to, entry.Name);
+            var dest = isDir ? Names.UniqueDirPath(to, entry.Name, p => used.Contains(Rel(p))) : Names.UniquePath(to, entry.Name);
             try
             {
                 if (isDir) Directory.Move(entry.FullName, dest); else File.Move(entry.FullName, dest);

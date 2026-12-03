@@ -92,10 +92,15 @@ public sealed partial class Workspaces(Db.Db db, Library.Library lib)
         }
     }
 
-    /// <summary>Espaces, les plus récents d'abord. Les dossiers d'espace sans ligne sont d'abord repris (<see cref="AdoptFolders"/>).</summary>
+    /// <summary>
+    /// Espaces, les plus récents d'abord. Les dossiers d'espace sans ligne sont d'abord repris (<see cref="AdoptFolders"/>),
+    /// sauf si un passage sur le disque tient le verrou : il les reprend lui-même, et l'interface n'attend jamais.
+    /// </summary>
     public List<WorkspaceItem> List()
     {
-        AdoptFolders();
+        if (Monitor.TryEnter(lib.Gate))
+            try { AdoptFolders(); }
+            finally { Monitor.Exit(lib.Gate); }
         return db.All<(long Id, long CourseId, string Name, string RelDir, long? Sf, long At, string Course, string Sem, string? Subj)>(
             """
             SELECT w.id, w.course_id, w.name, w.rel_dir, w.subject_file_id, w.created_at, c.name, c.semester, f.original_name

@@ -241,6 +241,36 @@ public sealed class WorkspacesTests : IDisposable
     }
 
     [Fact]
+    public async Task List_DoesNotBlockWhileAPassHoldsTheGate()
+    {
+        _ws.Create(_course, "TD09");
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var pass = Task.Run(() => { lock (_lib.Gate) { held.Set(); release.Wait(10_000); } }); // passage sur le disque en cours
+        Assert.True(held.Wait(5_000));
+        var list = Task.Run(_ws.List);
+        var done = await Task.WhenAny(list, Task.Delay(1_000)) == list;
+        release.Set();
+        await pass;
+        Assert.True(done, "List() a attendu le verrou de la bibliothèque");
+        Assert.Single(await list);
+    }
+
+    [Fact]
+    public void RelocateCourse_NeverTakesAnotherRowsRelDir()
+    {
+        var w = _ws.Create(_course, "TD09");
+        // Ligne périmée dont le dossier (disparu) est exactement la destination du déplacement.
+        _db.Execute("INSERT INTO workspaces(course_id,name,rel_dir,created_at) VALUES(@c,'TD09',@r,0)",
+            new { c = _course, r = Path.Combine("Semestre 2", "Prog C", "Mon travail", "TD09") });
+        _lib.RelocateCourse(_course, "Semestre 2", "Prog C");
+        var w2 = _ws.Get(w.Id);
+        Assert.Equal(Path.Combine("Semestre 2", "Prog C", "Mon travail", "TD09 (2)"), w2.RelDir);
+        Assert.Equal("TD09 (2)", w2.Name);
+        Assert.True(Directory.Exists(_ws.Dir(w2)));
+    }
+
+    [Fact]
     public void NewFile_NameAlreadyEndingWithExtension_NotDoubled()
     {
         var dir = _ws.Dir(_ws.Create(_course, "TD09"));
