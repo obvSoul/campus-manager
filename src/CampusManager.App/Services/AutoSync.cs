@@ -50,6 +50,8 @@ public sealed class AutoSync
     async Task RunAsync(long started)
     {
         var st = await _s.SyncAsync(relogin: false, interactive: false);
+        // Les fichiers EPREL et ceux de « Mon travail » partent ensuite sur Google Drive (si connecté), même sans EPREL.
+        await App.Cloud.SyncAsync();
         var n = Notify;
         if (st.NeedsLogin)
         {

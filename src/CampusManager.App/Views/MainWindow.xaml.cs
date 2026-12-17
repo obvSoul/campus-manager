@@ -288,6 +288,7 @@ public partial class MainWindow : Window
         var s = await S.SyncAsync(relogin);
         Vm.Sync = s;
         if (s.Message.Length > 0) ShowToast(s.Message);
+        if (App.Cloud.Connected) ShowToast(await App.Cloud.SyncAsync());
     }
 
     void Sync_Click(object sender, RoutedEventArgs e) => RunSync();

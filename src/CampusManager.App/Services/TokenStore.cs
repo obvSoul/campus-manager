@@ -4,10 +4,10 @@ using System.Text;
 namespace CampusManager.App.Services;
 
 /// <summary>Jeton chiffré par Windows (DPAPI) : lisible seulement par ta session Windows.</summary>
-public sealed class TokenStore(string dataDir) : ITokenStore
+public sealed class TokenStore(string dataDir, string fileName = "token.bin") : ITokenStore
 {
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("CampusManager.token.v2");
-    string File_ => Path.Combine(dataDir, "token.bin");
+    string File_ => Path.Combine(dataDir, fileName);
 
     public string? Load()
     {

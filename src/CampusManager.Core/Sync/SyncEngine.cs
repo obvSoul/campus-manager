@@ -57,6 +57,67 @@ public static partial class SyncEngine
 
     static string StripQuery(string u) => u.Split('?')[0];
     static string Text(string? html) => Spaces().Replace(Tags().Replace(html ?? "", " "), " ").Trim();
+
+    [GeneratedRegex("""<a\b[^>]*?\bhref\s*=\s*["']([^"']*/pluginfile\.php/[^"']+)["'][^>]*>(.*?)</a>""", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex FileLink();
+
+    /// <summary>Fichier à importer : celui d'une activité, ou un fichier lié dans un texte (taille inconnue).</summary>
+    sealed record RemoteFile(string Filename, string Url, long? Size, long? Modified);
+    /// <summary>Ressource EPREL : une activité, ou un fichier lié dans le texte d'une section ou d'une étiquette.</summary>
+    sealed record Item(long RemoteId, string Name, string Modname, string? Description, long? Added, List<RemoteFile> Files);
+
+    /// <summary>Activités qui portent des fichiers, puis fichiers liés dans les textes de la section.</summary>
+    static IEnumerable<Item> Items(CourseSection s)
+    {
+        foreach (var m in s.Modules)
+        {
+            var files = (m.Contents ?? []).Where(f => f.Type == "file").ToList();
+            if (m.Modname is not ("resource" or "folder" or "assign") && files.Count == 0) continue;
+            yield return new(m.Id, m.Name, m.Modname, m.Description, m.Added,
+                files.Select(f => new RemoteFile(f.Filename, f.Fileurl, f.Filesize, f.Timemodified)).ToList());
+        }
+        foreach (var it in LinkedFiles(s)) yield return it;
+    }
+
+    /// <summary>
+    /// Liens vers des fichiers EPREL (pluginfile.php) dans le texte de la section et des étiquettes : certains cours
+    /// (ex. R1.04) déposent leurs sujets ainsi, sans aucune activité. Les liens externes sont ignorés.
+    /// </summary>
+    static IEnumerable<Item> LinkedFiles(CourseSection s)
+    {
+        var html = string.Join("\n", new[] { s.Summary }
+            .Concat(s.Modules.Where(m => m.Modname == "label").Select(m => m.Description))
+            .Where(h => !string.IsNullOrEmpty(h)));
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match m in FileLink().Matches(html))
+        {
+            var url = System.Net.WebUtility.HtmlDecode(m.Groups[1].Value);
+            var key = StripQuery(url);
+            if (!seen.Add(key)) continue;
+            var name = Uri.UnescapeDataString(key[(key.LastIndexOf('/') + 1)..]);
+            if (name.Length == 0) continue;
+            var label = Text(m.Groups[2].Value);
+            yield return new(LinkId(key), label.Length > 0 ? label : name, "sectionfile", null, null,
+                [new RemoteFile(name, url, null, TimeOf(url))]);
+        }
+    }
+
+    /// <summary>Identifiant stable (négatif, pour ne jamais croiser un identifiant d'activité) tiré de l'adresse.</summary>
+    static long LinkId(string key)
+    {
+        var h = 14695981039346656037UL; // FNV-1a 64 bits
+        foreach (var b in System.Text.Encoding.UTF8.GetBytes(key.ToLowerInvariant())) { h ^= b; h *= 1099511628211UL; }
+        return -(long)(h & 0x3FFF_FFFF_FFFF_FFFF) - 1;
+    }
+
+    /// <summary>« ?time=1795686571391 » (millisecondes) : change quand l'enseignant remplace le fichier.</summary>
+    static long? TimeOf(string url)
+    {
+        var q = url.IndexOf('?');
+        if (q < 0) return null;
+        var t = System.Web.HttpUtility.ParseQueryString(url[q..])["time"];
+        return long.TryParse(t, out var ms) ? ms / 1000 : null;
+    }
     /// <summary>mod/assign/view.php?id=123 → 123</summary>
     static long? CmidOf(string? url)
     {
@@ -105,13 +166,12 @@ public static partial class SyncEngine
                 catch (Exception e) when (e is not MoodleException { IsAuthError: true }) { rep.Errors.Add($"{c.Shortname} : {e.Message}"); continue; }
 
                 foreach (var s in sections)
-                foreach (var m in s.Modules)
+                foreach (var m in Items(s))
                 {
-                    var files = (m.Contents ?? []).Where(f => f.Type == "file").ToList();
-                    if (m.Modname is not ("resource" or "folder" or "assign") && files.Count == 0) continue;
-                    seenRes.Add(m.Id);
+                    var files = m.Files;
+                    seenRes.Add(m.RemoteId);
                     var existing = db.One<(long Id, string Category, string CategorySource)?>(
-                        "SELECT id, category, category_source FROM resources WHERE course_id=@c AND remote_id=@m", new { c = courseId, m = m.Id });
+                        "SELECT id, category, category_source FROM resources WHERE course_id=@c AND remote_id=@m", new { c = courseId, m = m.RemoteId });
                     var verdict = Classifier.Classify(new(m.Modname, m.Name, files.FirstOrDefault()?.Filename, s.Name, Text(m.Description), $"{c.Fullname} {c.Shortname}"));
                     var category = existing is { CategorySource: "manual" } ex0 ? ex0.Category : verdict.Category;
                     long resId;
@@ -132,14 +192,14 @@ public static partial class SyncEngine
                     else
                     {
                         resId = db.Insert("INSERT INTO resources(course_id,remote_id,name,modname,section,description,category,confidence,published_at) VALUES(@c,@rid,@n,@mod,@sec,@d,@cat,@conf,@pub)",
-                            new { c = courseId, rid = m.Id, n = m.Name, mod = m.Modname, sec = s.Name, d = Text(m.Description), cat = category, conf = verdict.Confidence, pub = m.Added });
+                            new { c = courseId, rid = m.RemoteId, n = m.Name, mod = m.Modname, sec = s.Name, d = Text(m.Description), cat = category, conf = verdict.Confidence, pub = m.Added });
                     }
                     foreach (var f in files)
                     {
                         try
                         {
-                            var r = await WithRetry(() => lib.ImportFileAsync(new(courseId, resId, category, f.Filename, StripQuery(f.Fileurl),
-                                f.Timemodified, f.Filesize, () => api.DownloadAsync(f.Fileurl))), 3, retryMs);
+                            var r = await WithRetry(() => lib.ImportFileAsync(new(courseId, resId, category, f.Filename, StripQuery(f.Url),
+                                f.Modified, f.Size, () => api.DownloadAsync(f.Url))), 3, retryMs);
                             switch (r.Status)
                             {
                                 case ImportStatus.Added: rep.Added++; break;

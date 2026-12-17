@@ -13,7 +13,8 @@ public class MoodleException(string message, string code) : Exception(message)
 public record MoodleCourse(long Id, string Fullname, string Shortname, long? Startdate = null, long? Enddate = null);
 public record ModuleContent(string Type, string Filename, long Filesize, string Fileurl, long Timemodified);
 public record CourseModule(long Id, string Name, string Modname, string? Description = null, string? Url = null, List<ModuleContent>? Contents = null, long? Added = null);
-public record CourseSection(long Id, string Name, List<CourseModule> Modules);
+/// <param name="Summary">Texte HTML de présentation de la section : peut contenir des liens vers des fichiers (pluginfile.php).</param>
+public record CourseSection(long Id, string Name, List<CourseModule> Modules, string? Summary = null);
 public record Assignment(long Id, long Cmid, long Course, string Name, string? Intro, long Duedate, long Allowsubmissionsfromdate, long Timemodified);
 public record SiteInfo(long Userid, string Fullname);
 /// <summary>Échéance telle qu'affichée dans la chronologie EPREL (tient compte des prolongations).</summary>

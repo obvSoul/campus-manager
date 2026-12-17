@@ -175,11 +175,13 @@ public sealed class WorkspacePage : UserControl, IReloadable
         List<WorkspaceItem> items;
         try { items = S.Work.List(); } catch (Exception e) { _root.Children.Add(W.Text($"Liste indisponible : {e.Message}", "TMuted")); return; }
         if (items.Count == 0) { _root.Children.Add(W.Text("Aucun espace pour l'instant : crée-en un avec « Nouvel espace ».", "TMuted")); return; }
-        foreach (var g in items.GroupBy(i => (i.W.CourseId, i.Course, i.Semester)).OrderByDescending(g => g.Max(i => i.W.CreatedAt)))
+        // Rangé par nom (tri naturel : TD1, TD7… TD10), matières comme espaces.
+        var nat = Shared.NaturalComparer.Instance;
+        foreach (var g in items.GroupBy(i => (i.W.CourseId, i.Course, i.Semester)).OrderBy(g => g.Key.Semester, nat).ThenBy(g => g.Key.Course, nat))
         {
             var title = W.Text($"{g.Key.Course.ToUpperInvariant()}  ·  {g.Key.Semester}", "SectionTitle");
             _root.Children.Add(title);
-            foreach (var it in g)
+            foreach (var it in g.OrderBy(i => i.W.Name, nat))
             {
                 var id = it.W.Id;
                 var row = RowBtn(Line("folder", it.W.Name, it.SubjectName, When(DateTimeOffset.FromUnixTimeSeconds(it.W.CreatedAt).LocalDateTime)), () => Go($"mywork/{id}"));
@@ -247,6 +249,17 @@ public sealed class WorkspacePage : UserControl, IReloadable
         var rootDir = S.Work.Dir(ws);
         WorkspaceItem? item = null;
         try { item = S.Work.List().FirstOrDefault(i => i.W.Id == ws.Id); } catch (Exception e) { S.Log($"mon travail : {e.Message}"); }
+
+        // Retour : dossier parent dans l'espace, sinon la liste des espaces.
+        var atRoot = string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(_cur)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDir)), PathCmp);
+        var back = Btn("←  Retour", () =>
+        {
+            if (atRoot || Path.GetDirectoryName(_cur) is not { } up || !Inside(up)) Go("mywork");
+            else { _cur = up; RenderOpen(); }
+        });
+        back.HorizontalAlignment = HorizontalAlignment.Left;
+        back.Margin = new Thickness(0, 0, 0, 10);
+        _root.Children.Add(back);
 
         _root.Children.Add(W.Text(ws.Name, size: 20, weight: FontWeights.SemiBold));
         var meta = W.Text(item == null ? "" : $"{item.Course} · {item.Semester}", "TMuted");

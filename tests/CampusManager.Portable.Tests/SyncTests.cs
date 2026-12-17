@@ -75,6 +75,80 @@ public sealed class SyncTests : IDisposable
         Assert.Equal("MES NOTES", File.ReadAllText(p));
     }
 
+    // EPREL R1.04 : les fichiers sont des liens dans le texte des sections (aucune activité).
+    const string Ws = "https://e/webservice/pluginfile.php/280273/course/section";
+    static CourseSection SectionWithLinks(long id, string name, string html) => new(id, name, [], html);
+
+    [Fact]
+    public async Task FilesLinkedInSectionText_AreDownloadedAndFiled()
+    {
+        _api.Store["scripts.pdf"] = "BASH";
+        _api.Store["R104%20-%20TP%20-%20Intro.pdf"] = "SUJET";
+        _api.Sections.Add(SectionWithLinks(3, "CM et Mémos",
+            $"""<p>Mémos <a href="{Ws}/63578/scripts.pdf">Scripts Bash</a> (B. Augustin)</p><p><a href="https://example.org/doc">site externe</a></p>"""));
+        _api.Sections.Add(SectionWithLinks(4, "Sujets de TD et TP",
+            $"""<p><a href="{Ws}/63579/R104%20-%20TP%20-%20Intro.pdf?time=1795686571391">Sujets</a> de TD/TP</p>"""));
+
+        var r = await Sync();
+
+        Assert.Empty(r.Errors);
+        Assert.Equal(5, r.Added);
+        Assert.Equal("BASH", File.ReadAllText(Path.Combine(Base, "Cours", "scripts.pdf")));
+        Assert.Equal("SUJET", File.ReadAllText(Path.Combine(Base, "TP", "R104 - TP - Intro.pdf")));
+        Assert.DoesNotContain(_api.Downloads, d => d.Contains("example.org"));
+    }
+
+    [Fact]
+    public async Task FilesLinkedInSectionText_NotDownloadedTwice_AndSameLinkTwiceOnce()
+    {
+        _api.Store["scripts.pdf"] = "BASH";
+        var link = $"""<a href="{Ws}/63578/scripts.pdf">Scripts Bash</a>""";
+        _api.Sections.Add(SectionWithLinks(3, "CM et Mémos", link + " et encore " + link));
+        var first = await Sync();
+        Assert.Equal(4, first.Added);
+        _api.Downloads.Clear();
+        var second = await Sync();
+        Assert.Equal((0, 4), (second.Added, second.Unchanged));
+        Assert.Empty(_api.Downloads);
+    }
+
+    [Fact]
+    public async Task FilesLinkedInLabel_AreDownloaded()
+    {
+        _api.Store["access.log"] = "LOG";
+        _api.Sections.Add(new(5, "Sujets de TD et TP",
+            [new(51, "", "label", Description: $"""Fichier <a href="{Ws}/63579/access.log">access.log</a>""")]));
+        var r = await Sync();
+        Assert.Empty(r.Errors);
+        Assert.Equal(4, r.Added);
+        Assert.Single(Directory.GetFiles(Base, "access.log", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task FileLinkRemovedFromSectionText_FlaggedLocalCopyKept()
+    {
+        _api.Store["scripts.pdf"] = "BASH";
+        _api.Sections.Add(SectionWithLinks(3, "CM et Mémos", $"""<a href="{Ws}/63578/scripts.pdf">Scripts Bash</a>"""));
+        await Sync();
+        _api.Sections[2] = SectionWithLinks(3, "CM et Mémos", "<p>plus de lien</p>");
+        var r = await Sync();
+        Assert.Equal(1, r.RemoteGone);
+        Assert.True(File.Exists(Path.Combine(Base, "Cours", "scripts.pdf")));
+    }
+
+    [Fact]
+    public async Task FileLinkWithNewTime_IsUpdated()
+    {
+        _api.Store["sujet.pdf"] = "V1";
+        _api.Sections.Add(SectionWithLinks(4, "TP", $"""<a href="{Ws}/63579/sujet.pdf?time=1795686571391">Sujet</a>"""));
+        await Sync();
+        _api.Store["sujet.pdf"] = "V2!";
+        _api.Sections[2] = SectionWithLinks(4, "TP", $"""<a href="{Ws}/63579/sujet.pdf?time=1796290000000">Sujet</a>""");
+        var r = await Sync();
+        Assert.Equal(1, r.Updated);
+        Assert.Equal("V2!", File.ReadAllText(Path.Combine(Base, "TP", "sujet.pdf")));
+    }
+
     [Fact]
     public async Task TransientNetworkError_Retried()
     {

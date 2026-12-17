@@ -65,6 +65,7 @@ public sealed class SettingsPage : UserControl, IReloadable
             _syncInfo, Row(_syncBtn, _reloginBtn)));
         UpdateSync(_w.Vm.Sync);
 
+        _root.Children.Add(DriveCard());
         _root.Children.Add(AutoSyncCard());
         _root.Children.Add(WidgetCard());
 
@@ -96,6 +97,40 @@ public sealed class SettingsPage : UserControl, IReloadable
             Note("Fermer cette fenêtre (croix, Alt+F4) ne quitte pas Campus Manager : le widget reste sur le bureau et la synchronisation continue. Ctrl+Alt+C, le raccourci du Bureau ou le menu ⋯ du widget la rouvrent."),
             quit));
     }
+
+    Border DriveCard()
+    {
+        var c = App.Cloud;
+        var status = Note(c.Status.Length > 0 ? c.Status : (c.Connected ? "Connecté à Google Drive." : "Non connecté."), "TMuted");
+        void Refresh() => Dispatcher.BeginInvoke(() => { if (IsLoaded) Reload(); });
+        c.Changed -= _driveChanged; _driveChanged = Refresh; c.Changed += Refresh;
+
+        if (c.Connected)
+            return Card(H2("Google Drive (plusieurs PC)"),
+                Note($"Tes dossiers (cours, « Mon travail », fichiers ajoutés) sont copiés dans le dossier « {Core.Cloud.GoogleDriveApi.FolderName} » de ton Google Drive, puis récupérés par Campus Manager sur ton autre PC connecté au même compte Google. Synchro à chaque synchronisation (manuelle ou automatique)."),
+                Note("Fichier supprimé d'un côté : mis à la corbeille de l'autre (Windows ou Drive, récupérable). Fichier modifié des deux côtés : les deux versions sont gardées (« (conflit Drive) »)."),
+                status,
+                Row(Btn(c.Running ? "Synchronisation…" : "Synchroniser avec Drive", "BtnPrimary", async () => await c.SyncAsync()).Also(b => b.IsEnabled = !c.Running),
+                    Btn("Déconnecter", "BtnGhost", () => c.Disconnect())));
+
+        var id = new TextBox { Text = c.ClientId, Width = 520, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 6) };
+        var secret = new PasswordBox { Password = c.ClientSecret, Width = 520, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 6) };
+        var connect = Btn("Se connecter à Google", "BtnPrimary", async () =>
+        {
+            c.ClientId = id.Text; c.ClientSecret = secret.Password;
+            if (!c.Configured) { status.Text = "Renseigne l'ID client et le code secret."; return; }
+            status.Text = "Termine la connexion dans ton navigateur…";
+            try { await c.ConnectAsync(); _ = c.SyncAsync(); }
+            catch (Exception e) { status.Text = e.Message; }
+        });
+        return Card(H2("Google Drive (plusieurs PC)"),
+            Note("Pour retrouver les mêmes dossiers sur deux PC grâce à ton Google Drive gratuit (15 Go). Campus Manager ne voit que le dossier qu'il crée dans ton Drive, rien d'autre."),
+            Note("À faire une seule fois (gratuit, aucune carte bancaire) : sur console.cloud.google.com, crée un projet ; « API et services » > Bibliothèque > active « Google Drive API » ; « Écran de consentement OAuth » : type Externe, ajoute ton adresse Gmail comme utilisateur test ; « Identifiants » > Créer > ID client OAuth > type « Application de bureau ». Copie l'ID client et le code secret ci-dessous (les mêmes sur tes deux PC)."),
+            Row(Btn("Ouvrir la console Google", "BtnGhost", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://console.cloud.google.com/apis/credentials") { UseShellExecute = true }))),
+            Note("ID client", "TMuted"), id, Note("Code secret du client", "TMuted"), secret,
+            status, Row(connect));
+    }
+    Action? _driveChanged;
 
     Border AutoSyncCard()
     {

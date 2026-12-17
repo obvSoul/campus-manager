@@ -76,6 +76,8 @@ public static class Schema
         CREATE TABLE IF NOT EXISTS remote_aliases(remote_key TEXT PRIMARY KEY, file_id INTEGER NOT NULL, remote_modified INTEGER, remote_size INTEGER);
         -- Espaces « Mon travail » : un dossier par TD/TP/SAÉ, rel_dir relatif à la racine de la bibliothèque.
         CREATE TABLE IF NOT EXISTS workspaces(id INTEGER PRIMARY KEY, course_id INTEGER NOT NULL, name TEXT NOT NULL, rel_dir TEXT NOT NULL, subject_file_id INTEGER, created_at INTEGER NOT NULL);
+        -- Synchro Google Drive : empreinte MD5 commune aux deux côtés au dernier passage (+ taille/date locales pour ne pas tout relire).
+        CREATE TABLE IF NOT EXISTS drive_state(rel_path TEXT PRIMARY KEY COLLATE NOCASE, md5 TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL);
         """;
 
     public static void Apply(Db db)

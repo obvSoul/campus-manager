@@ -20,6 +20,7 @@ public partial class App : Application
     public static AppServices Services { get; private set; } = null!;
     public static WidgetController Widget { get; private set; } = null!;
     public static AutoSync AutoSync { get; private set; } = null!;
+    public static CloudSync Cloud { get; private set; } = null!;
     public static new App Current => (App)Application.Current;
 
     SingleInstance? _instance;
@@ -70,6 +71,10 @@ public partial class App : Application
         Trace("autostart");
         Widget = new WidgetController(Services);
         // Synchro automatique en arrière-plan + notifications (un clic ouvre la bonne page).
+        // Google Drive : pour retrouver les mêmes dossiers sur plusieurs PC (synchro après chaque synchro automatique).
+        Cloud = new CloudSync(Services, new TokenStore(dataDir, "google.bin"),
+            openBrowser: url => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }),
+            trashLocal: path => Shell.Trash(path));
         AutoSync = new AutoSync(Services);
         Notifier.Listen(p => Dispatcher.BeginInvoke(() => OpenMain(p)));
         AutoSync.Start();
